@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mi_despensa_app/l10n/app_strings.dart';
 import 'package:mi_despensa_app/models/data_models.dart';
 import 'package:mi_despensa_app/providers/app_config_provider.dart';
@@ -11,6 +14,7 @@ import 'package:mi_despensa_app/providers/theme_provider.dart';
 import 'package:mi_despensa_app/screens/inventory/inventory_list_screen.dart';
 import 'package:mi_despensa_app/screens/menus/weekly_menus_screen.dart';
 import 'package:mi_despensa_app/screens/reports/executive_dashboard_screen.dart';
+import 'package:mi_despensa_app/screens/web/web_board.dart';
 import 'package:mi_despensa_app/screens/web/web_company_screen.dart';
 import 'package:mi_despensa_app/screens/web/web_inventory_screen.dart';
 import 'package:mi_despensa_app/screens/web/web_monthly_closure_screen.dart';
@@ -22,6 +26,8 @@ import 'package:mi_despensa_app/screens/web/web_settings_screen.dart';
 import 'package:mi_despensa_app/screens/web/web_ui.dart';
 import 'package:mi_despensa_app/screens/web/web_venue_menu.dart';
 import 'package:mi_despensa_app/theme/web_theme.dart';
+import 'package:mi_despensa_app/utils/board.dart';
+import 'package:mi_despensa_app/utils/browser_page.dart';
 import 'package:mi_despensa_app/utils/inventory_query.dart';
 import 'package:mi_despensa_app/widgets/account_dialogs.dart';
 
@@ -35,19 +41,85 @@ class WebDashboardScreen extends StatefulWidget {
 
 class _WebDashboardScreenState extends State<WebDashboardScreen> {
   static const _inventoryIndex = 1;
+  static const _boardHiddenKey = 'web_board_hidden';
 
   int _selectedIndex = 0;
   InventoryQuery _inventoryQuery = const InventoryQuery();
+  String? _inventoryItemId;
+
+  /// Secciones que se ven, en orden.
+  List<String> _sections = const [];
+
+  /// Hasta saber dónde estaba no se abre nada: Resumen leería datos de más.
+  bool _ready = false;
+  String? _lastSection;
+  bool _boardHidden = false;
 
   /// La ficha abierta en Ajustes, para no perder cambios al irse.
   final _settingsForm = WebFormController();
   String? _watchedRestaurantId;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadSection());
+  }
+
+  String get _sectionKey =>
+      'web_section_${context.read<AppConfigProvider>().currentUser?.uid}';
+
+  /// Recargar la página vuelve a la sección donde se estaba.
+  Future<void> _loadSection() async {
+    final key = _sectionKey;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _lastSection = prefs.getString(key);
+      _boardHidden = prefs.getBool(_boardHiddenKey) ?? false;
+    } catch (e) {
+      debugPrint('Non-critical: last section not loaded: $e');
+    }
+    if (mounted) setState(() => _ready = true);
+  }
+
+  Future<void> _keepSection(int index) async {
+    if (index >= _sections.length) return;
+    final (key, section) = (_sectionKey, _sections[index]);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(key, section);
+    } catch (e) {
+      debugPrint('Non-critical: last section not saved: $e');
+    }
+  }
+
+  Future<void> _hideBoard(bool hidden) async {
+    setState(() => _boardHidden = hidden);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_boardHiddenKey, hidden);
+    } catch (e) {
+      debugPrint('Non-critical: board choice not saved: $e');
+    }
+  }
+
+  void _openBoardLine(BoardLine line) {
+    if (line.url case final url?) return openLink(url);
+    if (line.item case final item?) {
+      _go(_inventoryIndex, InventoryQuery(search: item.productName), item.id);
+    } else if (line.query case final query?) {
+      _go(_inventoryIndex, query);
+    } else if (_sections.indexOf(line.section ?? '') case final index
+        when index >= 0) {
+      _go(index);
+    }
+  }
 
   void _ensureLiveSync(String restaurantId) {
     if (restaurantId.isEmpty || _watchedRestaurantId == restaurantId) return;
     _watchedRestaurantId = restaurantId;
     // Los filtros guardan ids del local anterior.
     _inventoryQuery = const InventoryQuery();
+    _inventoryItemId = null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final inv =
@@ -61,10 +133,12 @@ class _WebDashboardScreenState extends State<WebDashboardScreen> {
     });
   }
 
-  /// Abre una sección; [query] es el filtro con el que se abre Inventario.
+  /// Abre una sección; [query] es el filtro con el que se abre Inventario e
+  /// [itemId], la ficha abierta.
   Future<void> _go(
     int index, [
     InventoryQuery query = const InventoryQuery(),
+    String? itemId,
   ]) async {
     if (index != _selectedIndex &&
         (!await _settingsForm.canLeave(context) || !mounted)) {
@@ -72,8 +146,10 @@ class _WebDashboardScreenState extends State<WebDashboardScreen> {
     }
     setState(() {
       _inventoryQuery = query;
+      _inventoryItemId = itemId;
       _selectedIndex = index;
     });
+    unawaited(_keepSection(index));
   }
 
   /// Cambiar de local descarta la ficha abierta y el conteo sin guardar.
@@ -98,12 +174,16 @@ class _WebDashboardScreenState extends State<WebDashboardScreen> {
   void _openQuickSearch(BuildContext context) {
     showDialog<void>(
       context: context,
-      builder: (dialogCtx) => _QuickSearchDialog(onNavigate: _go),
+      builder: (dialogCtx) => _QuickSearchDialog(
+        onOpen: (item) => _go(
+            _inventoryIndex, InventoryQuery(search: item.productName), item.id),
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    if (!_ready) return const Scaffold();
     return Consumer<AppConfigProvider>(
       builder: (context, appConfig, _) {
         final restaurantId = appConfig.selectedRestaurant?.id ?? '';
@@ -138,54 +218,54 @@ class _WebDashboardScreenState extends State<WebDashboardScreen> {
             ? <_WebDestination>[
                 const _WebDestination(
                   label: 'nav_summary',
-                  icon: Icons.space_dashboard_outlined,
-                  selectedIcon: Icons.space_dashboard_rounded,
+                  icon: Icons.dashboard_outlined,
+                  selectedIcon: Icons.dashboard_rounded,
                 ),
                 _WebDestination(
                   label: 'nav_inventory',
-                  icon: Icons.inventory_2_outlined,
-                  selectedIcon: Icons.inventory_2_rounded,
+                  icon: Icons.view_list_outlined,
+                  selectedIcon: Icons.view_list_rounded,
                   badge: lowStock > 0 ? '$lowStock' : null,
                   badgeIsDanger: false,
                 ),
                 const _WebDestination(
                   label: 'nav_purchases',
-                  icon: Icons.shopping_bag_outlined,
-                  selectedIcon: Icons.shopping_bag_rounded,
+                  icon: Icons.shopping_cart_outlined,
+                  selectedIcon: Icons.shopping_cart_rounded,
                 ),
                 const _WebDestination(
                   label: 'nav_menus',
-                  icon: Icons.restaurant_menu_outlined,
-                  selectedIcon: Icons.restaurant_menu_rounded,
+                  icon: Icons.menu_book_outlined,
+                  selectedIcon: Icons.menu_book_rounded,
                 ),
                 _WebDestination(
                   label: 'operations',
-                  icon: Icons.fact_check_outlined,
-                  selectedIcon: Icons.fact_check_rounded,
+                  icon: Icons.assignment_outlined,
+                  selectedIcon: Icons.assignment_rounded,
                   badge: opsAlerts > 0 ? '$opsAlerts' : null,
                   badgeIsDanger: true,
                 ),
                 const _WebDestination(
                   label: 'reports',
-                  icon: Icons.insights_outlined,
-                  selectedIcon: Icons.insights_rounded,
+                  icon: Icons.table_view_outlined,
+                  selectedIcon: Icons.table_view_rounded,
                 ),
                 const _WebDestination(
                   label: 'monthly_closure_title',
-                  icon: Icons.event,
-                  selectedIcon: Icons.event,
+                  icon: Icons.upcoming_outlined,
+                  selectedIcon: Icons.upcoming_rounded,
                 ),
                 const _WebDestination(
                   label: 'settings',
-                  icon: Icons.tune_outlined,
-                  selectedIcon: Icons.tune_rounded,
+                  icon: Icons.settings_outlined,
+                  selectedIcon: Icons.settings_rounded,
                 ),
                 // Al final: las demás se abren por su posición.
                 if (adminOf != null)
                   const _WebDestination(
                     label: 'company_label',
-                    icon: Icons.apartment_outlined,
-                    selectedIcon: Icons.apartment_rounded,
+                    icon: Icons.corporate_fare_outlined,
+                    selectedIcon: Icons.corporate_fare_rounded,
                   ),
               ]
             : const <_WebDestination>[
@@ -201,7 +281,14 @@ class _WebDashboardScreenState extends State<WebDashboardScreen> {
                 ),
               ];
 
-        if (_selectedIndex >= destinations.length) _selectedIndex = 0;
+        _sections = [for (final d in destinations) d.label];
+        if (_lastSection case final section?) {
+          _lastSection = null;
+          _selectedIndex = _sections.indexOf(section);
+        }
+        if (_selectedIndex < 0 || _selectedIndex >= destinations.length) {
+          _selectedIndex = 0;
+        }
         final safeIndex = _selectedIndex;
 
         final pages = hasRestaurant
@@ -214,6 +301,7 @@ class _WebDashboardScreenState extends State<WebDashboardScreen> {
                   key: ValueKey('inventory_$restaurantId'),
                   restaurantId: restaurantId,
                   initialQuery: _inventoryQuery,
+                  initialItemId: _inventoryItemId,
                 ),
                 WebPurchasesScreen(
                   key: ValueKey('purchases_$restaurantId'),
@@ -292,6 +380,18 @@ class _WebDashboardScreenState extends State<WebDashboardScreen> {
                   child: content,
                 );
 
+                final board = hasRestaurant && !_boardHidden
+                    ? WebBoard(
+                        key: ValueKey('board_$restaurantId'),
+                        restaurantId: restaurantId,
+                        onOpen: _openBoardLine,
+                        onHide: () => _hideBoard(true),
+                      )
+                    : null;
+                final onShowBoard = hasRestaurant && _boardHidden
+                    ? () => _hideBoard(false)
+                    : null;
+
                 if (compact) {
                   return Scaffold(
                     body: Column(
@@ -308,7 +408,9 @@ class _WebDashboardScreenState extends State<WebDashboardScreen> {
                           onOpenSearch: () => _openQuickSearch(context),
                           onNavigate: _go,
                           canLeaveVenue: _canLeaveVenue,
+                          onShowBoard: onShowBoard,
                         ),
+                        if (board != null) board,
                         Expanded(child: wrappedContent),
                       ],
                     ),
@@ -368,7 +470,9 @@ class _WebDashboardScreenState extends State<WebDashboardScreen> {
                               onOpenSearch: () => _openQuickSearch(context),
                               onNavigate: _go,
                               canLeaveVenue: _canLeaveVenue,
+                              onShowBoard: onShowBoard,
                             ),
+                            if (board != null) board,
                             Expanded(child: wrappedContent),
                           ],
                         ),
@@ -503,7 +607,7 @@ class _WebSidebar extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(WebColors.radiusSm - 1),
         child: Image.asset(
-          'assets/icons/app_icon.png',
+          'assets/icons/app_icon_2.png',
           width: 34,
           height: 34,
           fit: BoxFit.cover,
@@ -865,6 +969,9 @@ class _WebTopbar extends StatelessWidget {
   final ValueChanged<int> onNavigate;
   final Future<bool> Function() canLeaveVenue;
 
+  /// null si el pizarrón ya está a la vista.
+  final VoidCallback? onShowBoard;
+
   const _WebTopbar({
     required this.appConfig,
     this.compact = false,
@@ -877,6 +984,7 @@ class _WebTopbar extends StatelessWidget {
     required this.onOpenSearch,
     required this.onNavigate,
     required this.canLeaveVenue,
+    this.onShowBoard,
   });
 
   @override
@@ -917,6 +1025,12 @@ class _WebTopbar extends StatelessWidget {
               onPressed: onOpenSearch,
             ),
           const SizedBox(width: 8),
+          if (onShowBoard != null)
+            WebIconButton(
+              icon: Icons.campaign_outlined,
+              tooltip: context.tr('board_show'),
+              onPressed: onShowBoard,
+            ),
           _WebLangChip(localeProvider: localeProvider),
           const SizedBox(width: 4),
           WebIconButton(
@@ -956,6 +1070,9 @@ class _WebSearchTriggerState extends State<_WebSearchTrigger> {
 
   @override
   Widget build(BuildContext context) {
+    final platform = Theme.of(context).platform;
+    final isApple =
+        platform == TargetPlatform.macOS || platform == TargetPlatform.iOS;
     return WebFocusable(
       onPressed: widget.onTap,
       child: MouseRegion(
@@ -1005,7 +1122,7 @@ class _WebSearchTriggerState extends State<_WebSearchTrigger> {
                     border: Border.all(color: WebPalette.border(context)),
                   ),
                   child: Text(
-                    '⌘K',
+                    isApple ? '⌘K' : 'Ctrl+K',
                     style: webSans(
                       context,
                       fontSize: 9.5,
@@ -1267,9 +1384,9 @@ class _WebLangChip extends StatelessWidget {
 }
 
 class _QuickSearchDialog extends StatefulWidget {
-  final ValueChanged<int> onNavigate;
+  final ValueChanged<InventoryItem> onOpen;
 
-  const _QuickSearchDialog({required this.onNavigate});
+  const _QuickSearchDialog({required this.onOpen});
 
   @override
   State<_QuickSearchDialog> createState() => _QuickSearchDialogState();
@@ -1289,13 +1406,10 @@ class _QuickSearchDialogState extends State<_QuickSearchDialog> {
   Widget build(BuildContext context) {
     final inv = Provider.of<InventoryManagementProvider>(context);
     final items = inv.inventoryItems;
-    final q = _query.trim().toLowerCase();
-    final results = q.isEmpty
+    final results = _query.trim().isEmpty
         ? items.take(8).toList()
-        : items
-            .where((i) =>
-                i.productName.toLowerCase().contains(q) ||
-                (i.productBarcode?.toLowerCase().contains(q) ?? false))
+        : InventoryQuery(search: _query)
+            .apply(items, const InventoryNames(), DateTime.now())
             .take(12)
             .toList();
 
@@ -1374,7 +1488,7 @@ class _QuickSearchDialogState extends State<_QuickSearchDialog> {
                           ),
                           onTap: () {
                             Navigator.pop(ctx);
-                            widget.onNavigate(1);
+                            widget.onOpen(item);
                           },
                         );
                       },

@@ -78,27 +78,22 @@ void main() {
     await pump(tester);
     await tap(tester, 'Te invitaron a Hotel');
     await tap(tester, 'Rechazar');
-    expect(find.text('Quiero crear mi empresa'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.text('Crear mi empresa'), findsOneWidget);
   });
 
-  testWidgets('sin invitación dice para qué correo buscó, y la encuentra luego',
-      (tester) async {
-    await invite('anna@test.com');
+  testWidgets('sin invitación abre directamente crear empresa', (tester) async {
     await pump(tester, size: const Size(360, 640));
-    await tap(tester, 'Me invitaron');
-    expect(find.textContaining('ana@test.com'), findsOneWidget);
-    expect(find.text('Quiero crear mi empresa'), findsNothing);
-    expect(find.text('Entrar con otro correo'), findsOneWidget);
-
-    await invite('ana@test.com');
-    await tap(tester, 'Buscar de nuevo');
-    expect(find.text('Te invitaron a Hotel'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.text('Crear mi empresa'), findsOneWidget);
+    expect(find.text('Me invitaron'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('si la invitación llega justo antes, no deja crear otra empresa',
       (tester) async {
     await pump(tester);
+    await tap(tester, 'Cancelar');
     await invite('ana@test.com');
     await tap(tester, 'Quiero crear mi empresa');
     expect(find.byType(AlertDialog), findsNothing);

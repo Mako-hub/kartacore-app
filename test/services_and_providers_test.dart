@@ -1195,6 +1195,16 @@ void main() {
           .firstWhere((venue) => venue.name == name)
           .id;
 
+      test('quien crea la empresa ya es ADMIN aunque no tenga locales',
+          () async {
+        await config.syncAfterAuth(person('jefe'));
+        await config.createCompany('Grupo');
+
+        expect(config.venues, isEmpty);
+        expect(config.currentRole, UserRole.admin);
+        expect(config.canCreateRestaurant, isTrue);
+      });
+
       test('quien empieza de cero crea su empresa y sus locales', () async {
         await startCompany(['Hotel', 'Bar']);
 

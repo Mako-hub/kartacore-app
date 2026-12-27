@@ -361,7 +361,8 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
             final isMe = user.uid == appConfig.currentUser?.uid;
             final isOwner = user.uid == restaurant.ownerId;
             final isAdmin = company?.hasAdmin(user.uid) ?? false;
-            final roleText = AppStrings.roleLabel(lang, user.role);
+            final roleText = AppStrings.roleLabel(
+                lang, isAdmin ? UserRole.admin : user.role);
             final name = user.name?.trim().isNotEmpty == true
                 ? user.name!
                 : (user.email ?? context.tr('unnamed_user'));

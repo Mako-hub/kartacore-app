@@ -27,10 +27,8 @@ class SettingsScreen extends StatelessWidget {
         appConfig.canManageRestaurant(restaurantId);
     final canManageStaff =
         selectedRestaurant != null && appConfig.canManageStaff(restaurantId);
-    final effectiveRole = selectedRestaurant != null
-        ? appConfig.roleForRestaurant(restaurantId)
-        : user?.role;
-    final roleLabel = effectiveRole?.name;
+    final effectiveRole = appConfig.currentRole;
+    final roleLabel = AppStrings.roleLabel(lang, effectiveRole);
 
     final displayName = user?.name?.trim().isNotEmpty == true
         ? user!.name!
@@ -290,27 +288,25 @@ class SettingsScreen extends StatelessWidget {
                                 style: TextStyle(fontSize: 12, color: muted),
                               ),
                             ],
-                            if (roleLabel != null) ...[
-                              const SizedBox(height: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: theme.colorScheme.primary
-                                      .withValues(alpha: 0.12),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  roleLabel.toUpperCase(),
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: 0.5,
-                                    color: theme.colorScheme.primary,
-                                  ),
+                            const SizedBox(height: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: theme.colorScheme.primary
+                                    .withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                roleLabel.toUpperCase(),
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.5,
+                                  color: theme.colorScheme.primary,
                                 ),
                               ),
-                            ],
+                            ),
                           ],
                         ),
                       ),

@@ -414,6 +414,22 @@ class AppConfigProvider with ChangeNotifier {
     }
   }
 
+  /// Rol con el que se muestra y trabaja esta persona ahora mismo. Quien es
+  /// ADMIN de su empresa lo es desde que la crea, aunque todavía no tenga
+  /// ningún local.
+  UserRole? get currentRole {
+    final user = _currentUser;
+    if (user == null) return null;
+    if (user.role == UserRole.admin || user.role == UserRole.globalManager) {
+      return user.role;
+    }
+    if (_companies.any((company) => company.hasAdmin(user.uid))) {
+      return UserRole.admin;
+    }
+    final venue = _selectedRestaurant;
+    return venue != null ? roleForRestaurant(venue.id) : user.role;
+  }
+
   /// Devuelve el rol efectivo del usuario actual en [restaurantId],
   /// priorizando roles globales (`admin`/`globalManager`), luego si es ADMIN
   /// de la empresa del local (también `admin`, pero solo ahí), luego el rol

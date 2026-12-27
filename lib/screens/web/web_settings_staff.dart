@@ -311,7 +311,8 @@ class _WebSettingsStaffState extends State<WebSettingsStaff> {
   }) {
     final lang = context.langCode;
     String roleOf(AppUser user) {
-      final role = AppStrings.roleLabel(lang, user.role);
+      final role = AppStrings.roleLabel(lang,
+          company?.hasAdmin(user.uid) == true ? UserRole.admin : user.role);
       return user.uid == myId
           ? AppStrings.translate(lang, 'role_you_badge', {'role': role})
           : role;

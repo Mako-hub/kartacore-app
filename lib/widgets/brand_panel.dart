@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:mi_despensa_app/l10n/app_strings.dart';
 
-/// La marca sobre el verde del ícono, en claro y en oscuro.
+/// La marca sobre verde, en claro y en oscuro.
 class BrandPanel extends StatelessWidget {
-  /// El dibujo del ícono, sin fondo.
-  static const drawing = AssetImage('assets/icons/app_icon_foreground.png');
+  static const icon = AssetImage('assets/icons/app_icon_2.png');
 
   static const _greenLight = Color(0xFF26583F);
   static const _greenDark = Color(0xFF12291F);
@@ -20,7 +19,7 @@ class BrandPanel extends StatelessWidget {
     final theme = Theme.of(context);
     final soft = _cream.withValues(alpha: 0.78);
     final name = Text(
-      'Mi Despensa',
+      'KartaCore',
       style: theme.textTheme.titleLarge?.copyWith(
         fontSize: compact ? 20 : 30,
         letterSpacing: compact ? -0.4 : -0.9,
@@ -50,7 +49,7 @@ class BrandPanel extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(14, 10, 20, 10),
               child: Row(
                 children: [
-                  const _Cloche(size: 64),
+                  const _BrandIcon(size: 56),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -66,7 +65,7 @@ class BrandPanel extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Expanded(child: Center(child: _Cloche(size: 200))),
+                  const Expanded(child: Center(child: _BrandIcon(size: 200))),
                   const SizedBox(height: 14),
                   name,
                   const SizedBox(height: 6),
@@ -95,20 +94,15 @@ class BrandPanel extends StatelessWidget {
   }
 }
 
-/// El dibujo del ícono, recortado sin el margen que pide Android.
-class _Cloche extends StatelessWidget {
+/// El ícono con las puntas redondeadas.
+class _BrandIcon extends StatelessWidget {
   final double size;
 
-  const _Cloche({required this.size});
+  const _BrandIcon({required this.size});
 
   @override
-  Widget build(BuildContext context) => SizedBox.square(
-        dimension: size,
-        child: ClipRect(
-          child: Transform.scale(
-            scale: 1.55,
-            child: const Image(image: BrandPanel.drawing),
-          ),
-        ),
+  Widget build(BuildContext context) => ClipRRect(
+        borderRadius: BorderRadius.circular(size * 0.18),
+        child: Image(image: BrandPanel.icon, width: size, height: size),
       );
 }

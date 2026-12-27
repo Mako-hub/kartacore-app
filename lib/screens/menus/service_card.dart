@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:mi_despensa_app/l10n/app_strings.dart';
@@ -113,7 +114,11 @@ class ServiceCard extends StatelessWidget {
             style: webSans(context,
                 fontSize: 12.5,
                 fontWeight: FontWeight.w600,
-                color: service == null ? muted : WebPalette.title(context)),
+                color: service == null
+                    ? muted
+                    : kIsWeb
+                        ? WebPalette.ink2(context)
+                        : WebPalette.title(context)),
           ),
           if (service != null) ...[
             const SizedBox(height: 2),

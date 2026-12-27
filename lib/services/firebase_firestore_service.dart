@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:mi_despensa_app/l10n/app_strings.dart';
 import 'package:firebase_storage/firebase_storage.dart';
@@ -50,6 +52,25 @@ class FirebaseFirestoreService implements FirestoreService {
   DocumentReference<Map<String, dynamic>> _itemRef(
           String restaurantId, String itemId) =>
       _restaurantRef(restaurantId).collection('inventoryItems').doc(itemId);
+
+  static const _unsentTimeout = Duration(seconds: 3);
+
+  @override
+  Future<bool> hasUnsentWrites() async {
+    try {
+      await _firestore.waitForPendingWrites().timeout(_unsentTimeout);
+      return false;
+    } catch (e) {
+      debugPrint('Non-critical: writes still pending: $e');
+      return true;
+    }
+  }
+
+  @override
+  Future<void> clearLocalData() async {
+    await _firestore.terminate();
+    await _firestore.clearPersistence();
+  }
 
   Future<void> _commitWithLog(WriteBatch batch, ActivityLogEntry? log) {
     if (log != null) _addLog(batch, log);
@@ -167,7 +188,7 @@ class FirebaseFirestoreService implements FirestoreService {
         locationRef,
         InventoryLocation(
           id: locationRef.id,
-          name: spec.name,
+          name: spec.name(AppStrings.currentLocaleCode),
           restaurantId: restaurant.id,
           isColdStorage: spec.isColdStorage,
           minTempCelsius: spec.minTempCelsius,
@@ -551,6 +572,13 @@ class FirebaseFirestoreService implements FirestoreService {
             ),
         empty: const {},
       );
+
+  @override
+  Stream<List<Product>> watchCompanyProducts(String restaurantId) =>
+      _watchSharedProducts(restaurantId).map((products) => [
+            for (final product in products.values)
+              if (!product.isArchived) product,
+          ]);
 
   @override
   Stream<List<CompanyVenue>> watchCompanyVenues(String restaurantId) =>
@@ -1244,6 +1272,24 @@ class FirebaseFirestoreService implements FirestoreService {
           doc.id: loss.toDouble(),
     };
   }
+
+  @override
+  Stream<List<ActivityLogEntry>> watchActivity(
+    String restaurantId, {
+    required DateTime since,
+    required int limit,
+  }) =>
+      _firestore
+          .collection('activityLog')
+          .where('restaurantId', isEqualTo: restaurantId)
+          .where('timestamp', isGreaterThanOrEqualTo: Timestamp.fromDate(since))
+          .orderBy('timestamp', descending: true)
+          .limit(limit)
+          .snapshots()
+          .map((snapshot) => [
+                for (final doc in snapshot.docs)
+                  ActivityLogEntry.fromMap(doc.data(), doc.id),
+              ]);
 
   @override
   Future<List<ActivityLogEntry>> getActivityLogs({

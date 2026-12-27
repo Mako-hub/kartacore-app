@@ -138,6 +138,9 @@ class FirebaseAuthService implements AuthService {
       _firebaseAuth.currentUser?.emailVerified ?? false;
 
   @override
+  Future<String?> getIdToken() async => _firebaseAuth.currentUser?.getIdToken();
+
+  @override
   Future<void> sendEmailVerification() async {
     final user = _firebaseAuth.currentUser;
     if (user == null) {

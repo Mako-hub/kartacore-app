@@ -70,11 +70,13 @@ class SlowFirestoreService extends FakeFirestoreService {
   Completer<void>? patchGate;
   final taskGates = <String, Completer<void>>{};
   bool failTasks = false;
+  int patches = 0;
 
   @override
   Future<void> patchInventoryItem(
       String itemId, String restaurantId, Map<String, dynamic> changes,
       {double quantityDelta = 0, ActivityLogEntry? log}) async {
+    if (patchGate != null) patches++;
     await patchGate?.future;
     await super.patchInventoryItem(itemId, restaurantId, changes,
         quantityDelta: quantityDelta, log: log);
@@ -368,7 +370,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Registrar'));
       await tester.pumpAndSettle();
-      expect(find.text('Ingresá un número válido'), findsOneWidget);
+      expect(find.text('Ingresa un número válido'), findsOneWidget);
       await tester.enterText(find.byType(TextField).first, '9,5');
       await tester.tap(find.text('Registrar'));
       await tester.pumpAndSettle();
@@ -440,6 +442,75 @@ void main() {
       expect(find.textContaining('sin red'), findsOneWidget);
       expect(provider.stockCountDraft, {'Agotado': '3'});
       expect(tester.widget<TextField>(fields.first).enabled, isTrue);
+    });
+
+    testWidgets('conteo: sin conexión queda todo en cola y se avisa',
+        (tester) async {
+      final slow = SlowFirestoreService();
+      firestore = slow;
+      await pumpScreen(tester, tab: 'Conteo');
+      final fields = find.descendant(
+          of: find.byType(ListView), matching: find.byType(TextField));
+      await tester.enterText(fields.at(0), '3');
+      await tester.enterText(fields.at(1), '7');
+      await tester.pumpAndSettle();
+      final gate = slow.patchGate = Completer();
+      await tester.tap(find.text('Guardar conteo (2 ítems)'));
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      expect(slow.patches, 2);
+      expect(find.textContaining('Sin conexión'), findsOneWidget);
+      expect(provider.isSavingStockCount, isFalse);
+      expect(provider.stockCountDraft, isEmpty);
+
+      // Si al final el servidor lo rechaza, lo contado vuelve.
+      gate.completeError(Exception('sin permiso'));
+      await tester.pumpAndSettle();
+      expect(provider.isSavingStockCount, isFalse);
+      expect(provider.stockCountDraft, {'Agotado': '3', 'Bajo': '7'});
+    });
+
+    testWidgets('conteo: recargar la página no lo borra', (tester) async {
+      await pumpScreen(tester, tab: 'Conteo');
+      final fields = find.descendant(
+          of: find.byType(ListView), matching: find.byType(TextField));
+      await tester.enterText(fields.first, '3');
+      await tester.pumpAndSettle();
+
+      await tester.pumpWidget(const SizedBox());
+      await pumpScreen(tester);
+      expect(provider.stockCountDraft, {'Agotado': '3'});
+      expect(find.text('Guardar conteo (1 ítems)'), findsOneWidget);
+
+      await tester.tap(find.text('Descartar'));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox());
+      await pumpScreen(tester);
+      expect(provider.stockCountDraft, isEmpty);
+    });
+
+    test('el conteo guardado es de su dueño y se borra al salir', () async {
+      InventoryManagementProvider open() =>
+          InventoryManagementProvider(FakeFirestoreService());
+      final before = open();
+      before.stockCountDraftOf('r1/ana')['A'] = '3';
+      before.keepStockCountDraft();
+      await pumpEventQueue();
+      expect(await open().restoreStockCountDraft('r1/leo'), isFalse);
+      expect(await open().restoreStockCountDraft('r1/ana'), isTrue);
+      before.clear();
+      await pumpEventQueue();
+      expect(await open().restoreStockCountDraft('r1/ana'), isFalse);
+    });
+
+    test('un conteo de hace días no vuelve', () async {
+      final old = DateTime.now().subtract(const Duration(days: 2));
+      SharedPreferences.setMockInitialValues({
+        'stock_count_draft': '{"owner":"r1/ana",'
+            '"savedAt":${old.millisecondsSinceEpoch},"draft":{"A":"3"}}',
+      });
+      final provider = InventoryManagementProvider(FakeFirestoreService());
+      expect(await provider.restoreStockCountDraft('r1/ana'), isFalse);
     });
 
     testWidgets('limpieza: una tarea hecha se puede volver a registrar',

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -525,6 +526,19 @@ void main() {
       }
     });
 
+    testWidgets('el buscador muestra la tecla de cada computadora',
+        (tester) async {
+      await pumpHome(tester, const WebDashboardScreen(), settle: false);
+      final isMac = debugDefaultTargetPlatformOverride == TargetPlatform.macOS;
+      expect(find.text('⌘K'), isMac ? findsOneWidget : findsNothing);
+      expect(find.text('Ctrl+K'), isMac ? findsNothing : findsOneWidget);
+    },
+        variant: const TargetPlatformVariant({
+          TargetPlatform.windows,
+          TargetPlatform.linux,
+          TargetPlatform.macOS,
+        }));
+
     group('cambio de local', () {
       Future<void> press(WidgetTester tester, Finder finder) async {
         await tester.tap(finder);
@@ -548,7 +562,7 @@ void main() {
 
       testWidgets('muestra el inventario del local elegido', (tester) async {
         await pumpTwoVenues(tester);
-        await press(tester, find.byIcon(Icons.inventory_2_outlined).first);
+        await press(tester, find.byIcon(Icons.view_list_outlined).first);
         expect(find.text('Lomo'), findsWidgets);
 
         await press(tester, venueMenu);
@@ -604,15 +618,27 @@ void main() {
             Company(id: 'c1', name: 'Grupo', admins: [config.currentUser!]);
         await press(tester, venueMenu);
         await press(tester, find.text('Declarar nuevo local'));
-        await tester.enterText(
-            find.descendant(of: dialog, matching: find.byType(TextField)).first,
-            'Bar');
-        await tester.enterText(
-            find.descendant(of: dialog, matching: find.byType(TextField)).last,
-            'Calle 3');
+        final boxes =
+            find.descendant(of: dialog, matching: find.byType(TextField));
+        await tester.enterText(boxes.at(0), 'Bar');
+        await tester.enterText(boxes.at(1), 'Bahnhofstrasse 10');
+        await press(tester, inDialog('Crear'));
+        expect(inDialog('Falta completar: Código postal, Ciudad, País.'),
+            findsOneWidget);
+        await tester.enterText(boxes.at(2), '8001');
+        await tester.enterText(boxes.at(3), 'Zúrich');
+        await tester.enterText(boxes.at(4), 'Suiza');
+        await tester.enterText(boxes.at(5), 'no tiene');
+        await press(tester, inDialog('Crear'));
+        expect(
+            inDialog('Ingresa un número de teléfono válido'), findsOneWidget);
+        await tester.enterText(boxes.at(5), '+41 44 555 01 23');
         await press(tester, inDialog('Crear'));
         expect(tester.takeException(), isNull);
         expect(config.selectedRestaurant?.name, 'Bar');
+        expect(config.selectedRestaurant?.address,
+            'Bahnhofstrasse 10, 8001 Zúrich, Suiza');
+        expect(config.selectedRestaurant?.phoneNumber, '+41 44 555 01 23');
         expect(config.selectedRestaurant?.companyId, 'c1');
         // Arriba, junto al local, sin abrir el menú.
         expect(
@@ -663,8 +689,8 @@ void main() {
         firestore.restaurants.clear();
         await pumpHome(tester, const WebDashboardScreen(),
             withVenue: false, settle: false);
-        expect(find.textContaining('ana@x.com'), findsWidgets);
-        await press(tester, find.text('Crear mi empresa'));
+        await press(tester, find.text('Quiero crear mi empresa'));
+        expect(find.textContaining('Es solo para dueños'), findsOneWidget);
         await press(tester, inDialog('Crear'));
         expect(inDialog('Escribe el nombre de la empresa.'), findsOneWidget);
         await tester.enterText(
@@ -675,6 +701,45 @@ void main() {
         expect(config.companies.single.name, 'Grupo');
         expect(find.text('Declarar mi restaurante'), findsOneWidget);
       });
+    });
+
+    testWidgets('el buscador abre el producto elegido, sin mirar acentos',
+        (tester) async {
+      firestore.inventory['r1'] = {
+        for (final name in ['Lomo', 'Salmón']) name: product(name),
+      };
+      await pumpHome(tester, const WebDashboardScreen(), settle: false);
+      Future<void> search(String text, String name) async {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.control);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
+        await pumpConsole(tester);
+        await tester.enterText(
+            find.descendant(
+                of: find.byType(Dialog), matching: find.byType(TextField)),
+            text);
+        await pumpConsole(tester);
+        await tester.tap(find.widgetWithText(ListTile, name));
+        await pumpConsole(tester);
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(ValueKey('panel_$name')), findsOneWidget);
+      }
+
+      await search('salmon', 'Salmón');
+      expect(find.byKey(const ValueKey('Lomo')), findsNothing);
+      // Con Inventario ya abierto también.
+      await search('lomo', 'Lomo');
+      expect(find.byKey(const ValueKey('Salmón')), findsNothing);
+    });
+
+    testWidgets('recargar la página vuelve a la misma sección', (tester) async {
+      await pumpHome(tester, const WebDashboardScreen(), settle: false);
+      await tester.tap(find.byIcon(Icons.view_list_outlined).first);
+      await pumpConsole(tester);
+      await tester.pumpWidget(const SizedBox());
+      await pumpHome(tester, const WebDashboardScreen(), settle: false);
+      await pumpConsole(tester);
+      expect(find.byType(WebInventoryScreen), findsOneWidget);
     });
 
     testWidgets('la moneda del local se elige en Ajustes', (tester) async {
@@ -691,7 +756,8 @@ void main() {
       await pumpHome(tester, const WebDashboardScreen(), settle: false);
       final settings = find.byType(WebSettingsScreen);
       expect(settings, findsNothing);
-      Focus.of(tester.element(find.byIcon(Icons.tune_outlined))).requestFocus();
+      Focus.of(tester.element(find.byIcon(Icons.settings_outlined)))
+          .requestFocus();
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await pumpConsole(tester);
@@ -707,16 +773,16 @@ void main() {
       }
 
       final settings = find.byType(WebSettingsScreen);
-      await press(find.byIcon(Icons.tune_outlined));
+      await press(find.byIcon(Icons.settings_outlined));
       await press(find.text('Proveedores').first);
       await press(find.text('Mar SA'));
       await write(tester, 'notes', 'Martes');
 
       // Tocar otra vez Ajustes no pierde nada: no pregunta.
-      await press(find.byIcon(Icons.tune_rounded));
+      await press(find.byIcon(Icons.settings_rounded));
       expect(dialog, findsNothing);
 
-      await press(find.byIcon(Icons.inventory_2_outlined).first);
+      await press(find.byIcon(Icons.view_list_outlined).first);
       await press(inDialog('Cancelar'));
       expect(settings, findsOneWidget);
       expect(find.text('Martes'), findsOneWidget);
@@ -839,6 +905,10 @@ void main() {
       await tester.enterText(emailField, 'dana@x.com');
       await tap(tester, inDialog('Invitar'));
       expect(firestore.invites.keys, ['r1_dana@x.com']);
+      // Sin servidor en la prueba: queda mandar el mensaje a mano.
+      expect(
+          find.textContaining('No se pudo enviar el correo'), findsOneWidget);
+      expect(inDialog('Copiar mensaje'), findsOneWidget);
     });
   });
 

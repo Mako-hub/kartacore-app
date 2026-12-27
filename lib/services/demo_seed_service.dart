@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:mi_despensa_app/utils/default_locations.dart';
 import 'package:mi_despensa_app/l10n/app_strings.dart';
 import 'package:uuid/uuid.dart';
 import 'package:mi_despensa_app/models/data_models.dart';
@@ -6,6 +7,7 @@ import 'package:mi_despensa_app/providers/app_config_provider.dart';
 import 'package:mi_despensa_app/providers/inventory_management_provider.dart';
 import 'package:mi_despensa_app/providers/product_catalog_provider.dart';
 import 'package:mi_despensa_app/services/firestore_service.dart';
+import 'package:mi_despensa_app/utils/inventory_query.dart';
 
 /// Siembra un restaurante de ejemplo realista (hotel/bistró) para que
 /// cualquier persona pueda evaluar todas las pantallas en menos de 10 segundos.
@@ -63,19 +65,21 @@ class DemoSeedService {
       await inventory.seedDefaultLocations(restaurantId);
     }
 
-    String? findLoc(String keyword) {
+    String? findLoc(DefaultLocationSpec spec, String keyword) {
       for (final l in inventory.locations) {
-        if (l.name.toLowerCase().contains(keyword)) return l.id;
+        if (spec.matches(l.name) || l.name.toLowerCase().contains(keyword)) {
+          return l.id;
+        }
       }
       return inventory.locations.isNotEmpty
           ? inventory.locations.first.id
           : null;
     }
 
-    final heladeraId = findLoc('heladera');
-    final depositoId = findLoc('dep');
-    final barraId = findLoc('barra');
-    final cocinaId = findLoc('cocina');
+    final heladeraId = findLoc(fridgeLocation, 'heladera');
+    final depositoId = findLoc(dryStorageLocation, 'dep');
+    final barraId = findLoc(barLocation, 'barra');
+    final cocinaId = findLoc(kitchenLocation, 'cocina');
 
     // 1. Categorías
     Future<String> ensureCat(String name) async {
@@ -309,12 +313,27 @@ class DemoSeedService {
       ),
     ];
 
+    // Si otro local ya los creó, se usan esos y no se repiten.
+    final shared = {
+      for (final product in await firestore.getAllProducts(restaurantId))
+        InventoryQuery.fold(product.name.trim()): product,
+    };
+    final categoryNames = {for (final c in catalog.categories) c.id: c.name};
     for (final item in samples) {
-      // Sin ficha en el catálogo: los ejemplos no se mezclan con los productos
-      // que comparte la empresa.
+      final existing = shared[InventoryQuery.fold(item.productName.trim())];
       await inventory.addInventoryItem(
-        item,
+        existing == null ? item : item.copyWith(productId: existing.id),
         restaurantId,
+        product: existing != null
+            ? null
+            : Product(
+                id: item.productId,
+                name: item.productName,
+                unit: item.productUnit,
+                categoryId: item.categoryId,
+                categoryName: categoryNames[item.categoryId],
+                isArchived: false,
+              ),
         userEmail: user?.email,
         userId: user?.uid,
       );

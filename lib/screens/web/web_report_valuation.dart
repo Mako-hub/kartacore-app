@@ -52,13 +52,17 @@ class _WebReportValuationState extends State<WebReportValuation> {
         WebSheetTile(
           label: context.tr('web_rep_total'),
           value: webMoney(context, total),
+          icon: Icons.account_balance_wallet_outlined,
         ),
         WebSheetTile(
           label: context.tr('valued_products'),
+          icon: Icons.inventory_2_outlined,
           value: '${rows.length}',
         ),
         WebSheetTile(
-            label: context.tr('web_count_unpriced'), value: '$unpriced'),
+            label: context.tr('web_count_unpriced'),
+            value: '$unpriced',
+            icon: Icons.money_off_rounded),
       ],
       toolbar: [
         WebSearchField(onChanged: (text) => setState(() => _search = text)),

@@ -199,15 +199,18 @@ class _WebMonthlyClosureScreenState extends State<WebMonthlyClosureScreen> {
                 WebSheetTile(
                   label: context.tr('closure_areas_total'),
                   value: webMoney(context, costs.areasTotal),
+                  icon: Icons.account_balance_wallet_outlined,
                 ),
                 for (final area in closure.areas.take(_maxAreaTiles))
                   WebSheetTile(
                     label: area.name,
                     value: webMoney(context, costs.areas[area.id] ?? 0),
+                    icon: Icons.storefront_outlined,
                   ),
                 WebSheetTile(
                   label: context.tr('closure_col_waste'),
                   value: webMoney(context, costs.waste),
+                  icon: Icons.trending_down_rounded,
                 ),
               ],
             ],

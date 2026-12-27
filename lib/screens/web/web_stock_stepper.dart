@@ -141,7 +141,8 @@ class _WebQuantityStepperState extends State<WebQuantityStepper> {
       textAlign: TextAlign.center,
       style: _numberStyle(
         fontWeight: FontWeight.w600,
-        color: WebPalette.title(context),
+        color:
+            widget.dense ? WebPalette.ink2(context) : WebPalette.title(context),
       ),
     );
     if (!widget.enabled) return label;

@@ -104,7 +104,7 @@ class ProductLookupService {
         // Los navegadores no permiten enviar User-Agent manualmente.
         headers: {
           if (!kIsWeb)
-            'User-Agent': 'MiDespensaApp/1.0 (Flutter Restaurant Inventory)',
+            'User-Agent': 'KartaCoreApp/1.0 (Flutter Restaurant Inventory)',
         },
       ).timeout(const Duration(seconds: 10));
 

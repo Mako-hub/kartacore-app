@@ -622,7 +622,8 @@ class _WebProductFormState extends State<WebProductForm> with ProductFormLogic {
       enabled: canManage,
       maxLines: 2,
     );
-    Widget stack(List<Widget> sections) => Column(
+    Widget stack(List<Widget> sections) => FocusTraversalGroup(
+            child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             for (final (index, section) in sections.indexed)
@@ -631,7 +632,7 @@ class _WebProductFormState extends State<WebProductForm> with ProductFormLogic {
                 child: section,
               ),
           ],
-        );
+        ));
     if (width >= _threeColumnsMinWidth) {
       return stack([
         FieldRow(gap: _columnGap, children: [product, stock, place]),

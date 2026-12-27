@@ -3,9 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:mi_despensa_app/l10n/app_strings.dart';
 import 'package:mi_despensa_app/models/data_models.dart';
 import 'package:mi_despensa_app/providers/app_config_provider.dart';
-
-/// Dirección que va en el mensaje para la persona invitada.
-const String _appUrl = 'https://midespensa.makotech.ch/';
+import 'package:mi_despensa_app/services/invite_mailer.dart';
 
 const Map<UserRole, String> inviteRoleOptions = {
   UserRole.restaurantManager: 'role_opt_manager',
@@ -50,6 +48,9 @@ class _InviteDialogState extends State<_InviteDialog> {
   /// Ya creada: mensaje para mandarle a la persona.
   String? _message;
 
+  /// Si el correo salió solo.
+  bool _emailed = false;
+
   @override
   void dispose() {
     _email.dispose();
@@ -73,16 +74,18 @@ class _InviteDialogState extends State<_InviteDialog> {
     });
     String? failure;
     String? message;
+    var emailed = false;
     try {
       final invites = await widget.appConfig.invite(
         email!,
         roles: _asAdmin ? const {} : _roles,
         adminOf: _asAdmin ? _company?.id : null,
       );
+      emailed = await widget.appConfig.sendInviteEmail(invites);
       if (!mounted) return;
       message = context.trRead('invite_message', {
         'places': invites.map((invite) => invite.place).join(', '),
-        'url': _appUrl,
+        'url': appUrl,
         'email': email,
       });
     } on AlreadyMemberException catch (e) {
@@ -97,6 +100,7 @@ class _InviteDialogState extends State<_InviteDialog> {
       _busy = false;
       _error = failure;
       _message = message;
+      _emailed = emailed;
     });
   }
 
@@ -216,7 +220,10 @@ class _InviteDialogState extends State<_InviteDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(context.tr('invite_ready_msg')),
+              Text(_emailed
+                  ? context.tr('invite_sent_msg',
+                      {'email': Invite.normalizeEmail(_email.text) ?? ''})
+                  : context.tr('invite_ready_msg')),
               const SizedBox(height: 14),
               SelectableText(
                 message,
@@ -271,6 +278,9 @@ Future<void> showInviteReplyDialog(
     await (accept
         ? appConfig.acceptInvite(invite)
         : appConfig.declineInvite(invite));
+  } on OtherCompanyException {
+    messenger.showSnackBar(SnackBar(
+        content: Text(AppStrings.translate(lang, 'invite_other_company'))));
   } catch (e) {
     messenger.showSnackBar(SnackBar(
       content:

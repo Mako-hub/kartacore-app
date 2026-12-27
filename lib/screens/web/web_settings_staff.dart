@@ -287,7 +287,7 @@ class _WebSettingsStaffState extends State<WebSettingsStaff> {
                     style: webSans(context,
                         fontSize: 12.5,
                         fontWeight: FontWeight.w600,
-                        color: WebPalette.title(context)),
+                        color: WebPalette.ink2(context)),
                   ),
                 ),
                 WebRowIconButton(

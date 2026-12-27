@@ -102,10 +102,12 @@ class _WebOperationsBoardState extends State<WebOperationsBoard> {
           final station? => HospitalityPresets.stationLabel(station, lang),
           null => null,
         };
-    WebSheetTile tile(bool? out, String label, int count, Color? color) =>
+    WebSheetTile tile(
+            bool? out, String label, int count, IconData icon, Color? color) =>
         WebSheetTile(
           label: context.tr(label),
           value: '$count',
+          icon: icon,
           color: color,
           active: _out == out,
           // Lo marcado que se dejara de ver se mandaría a Compras sin querer.
@@ -117,10 +119,12 @@ class _WebOperationsBoardState extends State<WebOperationsBoard> {
 
     return WebTablePage(
       tiles: [
-        tile(null, 'web_inv_tile_total', rows.length, null),
-        tile(true, 'web_inv_tile_out', outCount, WebPalette.danger(context)),
+        tile(null, 'web_inv_tile_total', rows.length,
+            Icons.inventory_2_outlined, null),
+        tile(true, 'web_inv_tile_out', outCount,
+            Icons.remove_shopping_cart_outlined, WebPalette.danger(context)),
         tile(false, 'low_stock_report', rows.length - outCount,
-            WebPalette.warning(context)),
+            Icons.warning_amber_rounded, WebPalette.warning(context)),
       ],
       toolbar: [
         if (selected.isEmpty) ...[

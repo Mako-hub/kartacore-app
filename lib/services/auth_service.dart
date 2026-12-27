@@ -9,6 +9,9 @@ abstract class AuthService {
   Future<void> sendPasswordResetEmail(String email);
   bool get isCurrentUserEmailVerified;
   Future<void> sendEmailVerification();
+
+  /// Pase de la sesión, para que un servidor sepa quién pide.
+  Future<String?> getIdToken();
   Future<bool> reloadAndCheckEmailVerified();
   Stream<AppUser?> get onAuthStateChanged;
 }

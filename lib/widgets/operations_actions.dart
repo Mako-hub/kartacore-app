@@ -77,7 +77,7 @@ class OperationsActions {
         userId: user?.uid,
       );
       return AppStrings.translate(lang, 'count_saved_msg', {'count': count});
-    }, errorKey: 'count_save_error');
+    }, errorKey: 'count_save_error', pendingKey: 'order_pending_msg');
   }
 
   // --- Frío ---

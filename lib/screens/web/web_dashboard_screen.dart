@@ -627,7 +627,7 @@ class _WebSidebar extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'Mi Despensa',
+                'KartaCore',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: webSans(

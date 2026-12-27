@@ -23,7 +23,8 @@ InputDecoration _decoration(BuildContext context, String label,
       suffixIconConstraints: const BoxConstraints(minHeight: 30),
     );
 
-/// Una columna con título y sus campos.
+/// Una columna con título y sus campos. Tab los recorre todos antes de pasar a
+/// la columna siguiente.
 class FormColumn extends StatelessWidget {
   static const double gap = 12;
 
@@ -33,7 +34,8 @@ class FormColumn extends StatelessWidget {
   const FormColumn({super.key, required this.title, required this.children});
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) => FocusTraversalGroup(
+          child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
@@ -46,7 +48,7 @@ class FormColumn extends StatelessWidget {
           for (final child in children)
             Padding(padding: const EdgeInsets.only(top: gap), child: child),
         ],
-      );
+      ));
 }
 
 /// Campos del mismo ancho, uno al lado del otro.
@@ -146,7 +148,7 @@ class WebProductSelect<T> extends StatelessWidget {
   final ValueChanged<T?>? onChanged;
   final String? Function(T?)? validator;
 
-  /// Botones a la derecha del campo.
+  /// Botones a la derecha del campo. Tab los saltea, para ir de campo en campo.
   final Widget? trailing;
 
   const WebProductSelect({
@@ -186,7 +188,11 @@ class WebProductSelect<T> extends StatelessWidget {
     return Row(children: [
       Expanded(child: field),
       const SizedBox(width: 4),
-      trailing,
+      Focus(
+        canRequestFocus: false,
+        descendantsAreTraversable: false,
+        child: trailing,
+      ),
     ]);
   }
 }
@@ -250,6 +256,8 @@ class WebProductCheck extends StatelessWidget {
       child: MergeSemantics(
         child: InkWell(
           onTap: onChanged == null ? null : () => onChanged(!value),
+          // El foco lo toma la casilla: si no, Tab pararía dos veces.
+          canRequestFocus: false,
           borderRadius: BorderRadius.circular(WebColors.radiusSm),
           child: Row(children: [
             SizedBox.square(
@@ -370,6 +378,15 @@ Future<bool> confirmDeleteProduct(BuildContext context, String name) =>
       context,
       title: context.trRead('delete_product_title'),
       message: context.trRead('delete_product_msg', {'name': name}),
+      action: context.trRead('delete'),
+      danger: true,
+    );
+
+Future<bool> confirmRemoveCompanyProduct(BuildContext context, String name) =>
+    _confirm(
+      context,
+      title: context.trRead('company_product_remove'),
+      message: context.trRead('company_product_remove_msg', {'name': name}),
       action: context.trRead('delete'),
       danger: true,
     );

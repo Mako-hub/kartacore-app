@@ -1,6 +1,6 @@
 const Map<String, String> stringsIt = {
   // Generali / Comuni
-  'app_name': 'Mi Despensa',
+  'app_name': 'KartaCore',
   'app_subtitle': 'Inventario e operazioni di cucina per hotel e ristoranti',
   'splash_subtitle': 'Gestione intelligente dell’inventario',
   'cancel': 'Annulla',
@@ -79,7 +79,7 @@ const Map<String, String> stringsIt = {
       'La registrazione con email e password non è abilitata.',
   'auth_weak_password': 'La password è troppo debole.',
   'auth_register_failed': 'Errore di registrazione: {error}',
-  'register_heading': 'Unisciti a Mi Despensa',
+  'register_heading': 'Unisciti a KartaCore',
   'register_subtitle':
       'Crea il tuo account per gestire inventario, attrezzature e turni del tuo locale.',
   'full_name': 'Nome completo',
@@ -313,16 +313,18 @@ const Map<String, String> stringsIt = {
   'nothing_configured_yet': 'Nulla è stato ancora configurato.',
   'declare_new_restaurant': 'Registra nuovo locale',
   'declare_restaurant_title': 'Registra locale',
-  'complete_name_address': 'Inserisci nome e indirizzo del locale.',
+  'venue_street': 'Via e numero',
+  'venue_postal_code': 'CAP',
+  'venue_city': 'Città',
+  'venue_country': 'Paese',
+  'venue_missing': 'Manca ancora: {fields}.',
   'create_error': 'Impossibile creare: {error}',
   'no_restaurants_title': 'Nessun locale configurato',
-  'no_restaurants_msg':
-      'Se ti hanno invitato, deve essere all’email {email}. Se parti da zero, crea la tua azienda.',
   'declare_restaurant': 'Crea il mio locale',
   'company_label': 'Azienda',
   'company_create': 'Crea la mia azienda',
   'company_create_hint':
-      'Ne sarai l’amministratore. Se la tua azienda usa già Mi Despensa, non crearne un’altra: chiedi un invito.',
+      'È solo per i titolari: avrai il ruolo di amministratore. Se lavori in un’azienda che usa già KartaCore, non crearne un’altra: chiedi un invito. Con questa e-mail non potrai entrare in un’altra azienda.',
   'company_adopt_hint':
       'Ne sarai l’amministratore. Entrano con scorte, prezzi, storico e team: {venues}.',
   'product_name_taken':
@@ -339,9 +341,11 @@ const Map<String, String> stringsIt = {
   'invite_already_member': '{email} ha già accesso a {place}.',
   'invite_ready_title': 'Invito creato',
   'invite_ready_msg':
-      'L’app non invia email. Copia questo messaggio e invialo:',
+      'Non è stato possibile inviare l’email. Copia questo messaggio e invialo:',
+  'invite_sent_msg':
+      'Abbiamo inviato un’email a {email}. Se non arriva, controllare lo spam. Puoi anche inviare questo messaggio:',
   'invite_message':
-      'Ti ho invitato a {places} su Mi Despensa. Vai su {url}, registrati con {email} e accetta l’invito.',
+      'Ti ho invitato a {places} su KartaCore. Vai su {url}, registrati con {email} e accetta l’invito.',
   'invite_copy': 'Copia messaggio',
   'invite_copied': 'Messaggio copiato',
   'invites_pending': 'Invito in sospeso',
@@ -351,8 +355,34 @@ const Map<String, String> stringsIt = {
   'invite_received_msg': 'Entrerai con il ruolo: {role}.',
   'invite_accept': 'Accetta',
   'invite_decline': 'Rifiuta',
-  'invite_check': 'Cerca il mio invito',
-  'invite_none': 'Non ci sono ancora inviti per la tua email.',
+  'invite_other_company':
+      'Fai già parte di un’altra azienda. Ogni e-mail può appartenere a una sola: chiedi di essere invitato con un’altra e-mail.',
+  'invite_link_title': 'Il tuo invito',
+  'invite_link_loading': 'Attendi un momento…',
+  'invite_link_choose_password': 'Scrivi il tuo nome e scegli una password.',
+  'invite_link_has_account': 'Hai già un account: accedi con la tua password.',
+  'invite_link_new_password': 'Scegli una password',
+  'invite_link_name_required': 'Scrivi il tuo nome.',
+  'invite_link_enter': 'Accedi',
+  'invite_link_other_title': 'Questo invito è per un’altra email',
+  'invite_link_other_msg':
+      'È per {email}, ma su questo computer è aperto l’account {current}.',
+  'invite_link_switch': 'Esci e continua con l’invito',
+  'invite_link_stay': 'Resta in questo account',
+  'invite_link_expired':
+      'Questo link è scaduto. Possiamo inviartene un altro alla stessa email.',
+  'invite_link_resend': 'Inviami un altro link',
+  'invite_link_sent':
+      'Ti abbiamo inviato un altro link. Controlla la tua email, anche nello spam.',
+  'invite_link_wait':
+      'Abbiamo appena inviato un’email. Aspetta un minuto e riprova.',
+  'invite_link_invalid':
+      'Questo link non è valido. Aprilo di nuovo dall’email o chiedi un nuovo invito.',
+  'invite_link_gone':
+      'Questo invito non è più disponibile. Chiedi un nuovo invito.',
+  'invite_link_server':
+      'Non siamo riusciti ad aprire l’invito. Riprova tra un momento.',
+  'invite_link_go_home': 'Vai a KartaCore',
   'admin_remove_title': 'Rimuovere questo amministratore?',
   'admin_remove_msg':
       '{user} non amministrerà più {company} e le sue strutture.',
@@ -818,7 +848,7 @@ const Map<String, String> stringsIt = {
   'logout': 'Disconnetti',
   'logout_confirm_title': 'Disconnettersi?',
   'logout_confirm_message': 'Sei sicuro di voler uscire?',
-  'version_footer': 'Mi Despensa · v1.1.0',
+  'version_footer': 'KartaCore · v1.1.0',
 
   // Posizioni
   'locations_load_error': 'Impossibile caricare le posizioni: {error}',
@@ -1148,6 +1178,20 @@ const Map<String, String> stringsIt = {
   'no_transfers_msg':
       'Per inviare scorte a un altro locale della tua azienda, un responsabile le seleziona in Inventario e tocca “Invia a un altro locale”.',
   'inventory_scope_venue': 'Questo locale',
+  'bring_products': 'Aggiungi prodotti dell’azienda',
+  'bring_hint':
+      'Scrivi quanto c’è di ognuno in questo locale. Quello che lasci vuoto non viene aggiunto. Se arriva da un altro locale, fallo inviare da lì per non contarlo due volte.',
+  'bring_save': 'Aggiungi {count}',
+  'bring_nothing': 'Questo locale ha già tutti i prodotti dell’azienda',
+  'bring_load_error': 'Impossibile caricare i prodotti dell’azienda',
+  'company_product_remove': 'Rimuovi da tutta l’azienda',
+  'company_product_remove_msg':
+      '«{name}» non apparirà più in nessun locale. Lo storico resta.',
+  'company_product_removed': '«{name}» è stato rimosso dall’azienda',
+  'company_product_in_use':
+      '«{name}» non è stato rimosso: è nell’inventario di {venues}. Eliminalo prima lì.',
+  'inventory_not_loaded': 'Non inserito',
+  'bring_done': '{count} prodotto aggiunto|{count} prodotti aggiunti',
   'inventory_scope_company': 'Tutta l’azienda',
   'company_stock_error': 'Impossibile caricare le scorte dell’azienda',
   'request_btn': 'Chiedi a un altro locale',
@@ -1412,4 +1456,66 @@ const Map<String, String> stringsIt = {
   'closure_empty_msg':
       'Qui vedrai le entrate, le uscite e la spesa di ogni area.',
   'closure_col_withdrawals': 'Prelievi',
+  'board_title': 'Lavagna',
+  'board_urgent': 'Urgenze',
+  'board_todo': 'Da fare',
+  'board_diary': 'Diario di oggi',
+  'board_news': 'Notizie',
+  'board_nothing': 'Niente per ora',
+  'board_more': 'e altri {count}',
+  'board_pause': 'Metti in pausa',
+  'board_resume': 'Riprendi',
+  'board_hide': 'Nascondi la lavagna',
+  'board_show': 'Mostra la lavagna',
+  'board_expired':
+      '{product}: scaduto ieri|{product}: scaduto da {count} giorni',
+  'board_expires_today': '{product}: scade oggi',
+  'board_expires_in':
+      '{product}: scade domani|{product}: scade tra {count} giorni',
+  'board_out': 'Esaurito: {product}|{count} esauriti',
+  'board_missing': 'Mancante nell’invio a {venue}: {what}',
+  'board_incoming': 'Da ricevere da {venue}: {what}',
+  'board_returning': 'Torna da {venue}: {what}',
+  'board_request': '{venue} chiede: {what}',
+  'board_order_today': 'Ordine a {supplier}: arriva oggi',
+  'board_order_late': 'Ordine a {supplier}: in ritardo',
+  'board_repair': 'In riparazione: {product}',
+  'board_did_withdraw':
+      'ha prelevato {product} per {place}|ha prelevato {count} prodotti per {place}',
+  'board_did_purchase':
+      'ha ricevuto un acquisto: {product}|ha ricevuto un acquisto: {count} prodotti',
+  'board_did_change':
+      'ha cambiato la quantità di {product}|ha cambiato la quantità di {count} prodotti',
+  'board_did_count': 'ha contato {product}|ha contato {count} prodotti',
+  'board_did_waste':
+      'ha registrato uno scarto: {product}|ha registrato scarti di {count} prodotti',
+  'board_did_add': 'ha aggiunto {product}|ha aggiunto {count} prodotti',
+  'board_did_edit': 'ha modificato {product}|ha modificato {count} prodotti',
+  'board_did_delete': 'ha tolto {product}|ha tolto {count} prodotti',
+  'board_did_send':
+      'ha inviato a {place}: {product}|ha inviato a {place}: {count} prodotti',
+  'board_did_receive':
+      'ha ricevuto da {place}: {product}|ha ricevuto da {place}: {count} prodotti',
+  'board_did_return':
+      'ha restituito a {place}: {product}|ha restituito a {place}: {count} prodotti',
+  'board_did_cancel':
+      'ha annullato l’invio a {place}: {product}|ha annullato invii a {place}: {count} prodotti',
+  'board_did_move': 'ha spostato {product}|ha spostato {count} attrezzature',
+  'board_did_report':
+      'ha aggiornato lo stato di {product}|ha aggiornato lo stato di {count} attrezzature',
+  'board_did_clean':
+      'ha finito la pulizia: {product}|ha finito {count} pulizie',
+  'welcome_invited_title': 'Hai ricevuto un invito a KartaCore',
+  'welcome_invited_msg':
+      'Accetta per entrare. Se non è per te, puoi rifiutarlo.',
+  'welcome_title': 'Ti diamo il benvenuto',
+  'welcome_msg': 'Come vuoi iniziare?',
+  'welcome_invited_btn': 'Ho ricevuto un invito',
+  'welcome_company_btn': 'Voglio creare la mia azienda',
+  'welcome_not_found_title': 'Non c’è nessun invito',
+  'welcome_not_found_msg':
+      'Non ne abbiamo trovati per {email}. Forse è stato inviato a un’altra e-mail o l’indirizzo è scritto male. Chiedi a chi ti ha invitato di controllare.',
+  'welcome_search_btn': 'Cerca di nuovo',
+  'welcome_other_email_btn': 'Entra con un’altra e-mail',
+  'welcome_back_btn': 'Indietro',
 };

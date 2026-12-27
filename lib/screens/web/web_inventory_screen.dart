@@ -5,12 +5,14 @@ import 'package:mi_despensa_app/models/data_models.dart';
 import 'package:mi_despensa_app/providers/app_config_provider.dart';
 import 'package:mi_despensa_app/providers/inventory_management_provider.dart';
 import 'package:mi_despensa_app/providers/product_catalog_provider.dart';
+import 'package:mi_despensa_app/screens/web/web_bring_products.dart';
 import 'package:mi_despensa_app/screens/web/web_company_stock.dart';
 import 'package:mi_despensa_app/screens/web/web_inventory_filters.dart';
 import 'package:mi_despensa_app/screens/web/web_inventory_panel.dart';
 import 'package:mi_despensa_app/screens/web/web_inventory_table.dart';
 import 'package:mi_despensa_app/screens/web/web_print.dart';
 import 'package:mi_despensa_app/screens/web/web_product_form.dart';
+import 'package:mi_despensa_app/screens/web/web_product_form_fields.dart';
 import 'package:mi_despensa_app/screens/web/web_sheet.dart';
 import 'package:mi_despensa_app/screens/web/web_side_panel.dart';
 import 'package:mi_despensa_app/screens/web/web_ui.dart';
@@ -31,11 +33,15 @@ class WebInventoryScreen extends StatefulWidget {
   /// Filtro con el que se abre.
   final InventoryQuery initialQuery;
 
+  /// Artículo con el que se abre la ficha al costado.
+  final String? initialItemId;
+
   const WebInventoryScreen({
     super.key,
     required this.restaurantId,
     this.now = DateTime.now,
     this.initialQuery = const InventoryQuery(),
+    this.initialItemId,
   });
 
   @override
@@ -49,15 +55,30 @@ class _WebInventoryScreenState extends State<WebInventoryScreen> {
   /// Por debajo, las etiquetas QR muestran solo el ícono.
   static const double _labelsMinWidth = 960;
 
-  final _searchController = TextEditingController();
+  /// Por debajo, "Traer productos de la empresa" muestra solo el ícono.
+  static const double _bringLabelMinWidth = 1240;
+
+  late final _searchController =
+      TextEditingController(text: widget.initialQuery.search);
   late InventoryQuery _query = widget.initialQuery;
   Set<String> _selected = const {};
-  String? _openItemId;
+  late String? _openItemId = widget.initialItemId;
   bool _busy = false;
   bool _printing = false;
 
   /// Ver lo que hay en todos los locales en lugar de este.
   bool _wholeCompany = false;
+
+  /// Buscar un producto con Inventario ya abierto también lleva a él.
+  @override
+  void didUpdateWidget(WebInventoryScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (identical(oldWidget.initialQuery, widget.initialQuery)) return;
+    _query = widget.initialQuery;
+    _searchController.text = _query.search;
+    _openItemId = widget.initialItemId;
+    _wholeCompany = false;
+  }
 
   @override
   void dispose() {
@@ -120,6 +141,42 @@ class _WebInventoryScreenState extends State<WebInventoryScreen> {
   void _addProduct() =>
       showWebProductForm(context, restaurantId: widget.restaurantId);
 
+  void _bringProducts() => showBringProducts(context, widget.restaurantId);
+
+  /// Quita [product] de todos los locales. Si alguno lo tiene cargado no se
+  /// quita: ahí hay stock. Se archiva, así el historial conserva el nombre.
+  Future<void> _removeFromCompany(Product product) async {
+    if (!await confirmRemoveCompanyProduct(context, product.name) || !mounted) {
+      return;
+    }
+    final config = context.read<AppConfigProvider>();
+    final firestore = context.read<FirestoreService>();
+    await _run(() async {
+      final companyId = config.selectedRestaurant?.companyId;
+      final venues = [
+        for (final venue in config.venues)
+          if (venue.companyId == companyId) venue,
+      ];
+      final stock = await firestore.getCompanyStock(
+          widget.restaurantId, [for (final venue in venues) venue.id]);
+      final using = [
+        for (final venue in venues)
+          if (stock[venue.id]?.any((item) => item.productId == product.id) ??
+              false)
+            venue.name,
+      ];
+      if (using.isEmpty) {
+        await firestore.createProduct(
+            product.copyWith(isArchived: true), widget.restaurantId);
+      }
+      if (!mounted) return '';
+      return using.isEmpty
+          ? context.trRead('company_product_removed', {'name': product.name})
+          : context.trRead('company_product_in_use',
+              {'name': product.name, 'venues': using.join(', ')});
+    }, 'error_with_detail');
+  }
+
   void _clearFilters() {
     _searchController.clear();
     setState(() => _query = _query.withoutFilters());
@@ -149,6 +206,8 @@ class _WebInventoryScreenState extends State<WebInventoryScreen> {
 
     final all = inventory.inventoryItems;
     final visible = _query.apply(all, names, now);
+    final missing = inventory.unloadedProducts;
+    final unloaded = _query.applyToCatalog(missing);
     // Lo marcado que un filtro oculta no se manda, pero sigue marcado.
     final selected = [
       for (final item in visible)
@@ -164,6 +223,15 @@ class _WebInventoryScreenState extends State<WebInventoryScreen> {
 
     final table = WebInventoryTable(
       items: visible,
+      unloaded: unloaded,
+      onLoad: canManage
+          ? (product) =>
+              showBringProducts(context, widget.restaurantId, product: product)
+          : null,
+      onRemove:
+          config.isCompanyAdmin(config.selectedRestaurant?.companyId) && !_busy
+              ? _removeFromCompany
+              : null,
       names: names,
       now: now,
       query: _query,
@@ -240,6 +308,13 @@ class _WebInventoryScreenState extends State<WebInventoryScreen> {
                             showCosts: config.canSeeCosts,
                           ),
                         ),
+                      if (missing.isNotEmpty && canSend && !wholeCompany)
+                        WebButton(
+                          icon: Icons.playlist_add_rounded,
+                          label: context.tr('bring_products'),
+                          iconOnly: constraints.maxWidth < _bringLabelMinWidth,
+                          onPressed: _bringProducts,
+                        ),
                       if (canManage)
                         WebPrimaryButton(
                           icon: Icons.add_rounded,
@@ -253,7 +328,7 @@ class _WebInventoryScreenState extends State<WebInventoryScreen> {
             Expanded(
               child: WebCompanyStock(restaurantId: widget.restaurantId),
             )
-          else if (all.isEmpty)
+          else if (all.isEmpty && missing.isEmpty)
             Padding(
               padding: WebColors.pagePadding,
               child: _buildEmpty(inventory, canManage),
@@ -287,7 +362,9 @@ class _WebInventoryScreenState extends State<WebInventoryScreen> {
                         actions: actionsFor(open),
                         onClose: () => setState(() => _openItemId = null),
                       ),
-                child: visible.isEmpty ? _buildNoResults() : table,
+                child: visible.isEmpty && unloaded.isEmpty
+                    ? _buildNoResults()
+                    : table,
               ),
             ),
           ],
@@ -299,24 +376,42 @@ class _WebInventoryScreenState extends State<WebInventoryScreen> {
   /// Cada número es lo que se ve al tocarlo, con los demás filtros puestos.
   Widget _buildTiles(List<InventoryItem> all, DateTime now) => WebSheetTiles(
         tiles: [
-          for (final (value, label, color) in [
+          for (final (value, label, icon, color) in [
             (
               StockFilter.all,
               'web_inv_tile_total',
-              WebPalette.primaryInk(context),
+              Icons.inventory_2_outlined,
+              null,
             ),
             (
               StockFilter.inStock,
               'web_inv_tile_in_stock',
+              Icons.check_circle_outline_rounded,
               WebPalette.success(context),
             ),
-            (StockFilter.low, 'filter_low', WebPalette.warning(context)),
-            (StockFilter.out, 'web_inv_tile_out', WebPalette.danger(context)),
-            (StockFilter.expiring, 'filter_expiring', WebPalette.info(context)),
+            (
+              StockFilter.low,
+              'filter_low',
+              Icons.warning_amber_rounded,
+              WebPalette.warning(context)
+            ),
+            (
+              StockFilter.out,
+              'web_inv_tile_out',
+              Icons.remove_shopping_cart_outlined,
+              WebPalette.danger(context)
+            ),
+            (
+              StockFilter.expiring,
+              'filter_expiring',
+              Icons.event_outlined,
+              WebPalette.info(context)
+            ),
           ])
             WebSheetTile(
               label: context.tr(label),
               value: '${_query.copyWith(stock: value).count(all, now)}',
+              icon: icon,
               color: color,
               active: _query.stock == value,
               onTap: () =>

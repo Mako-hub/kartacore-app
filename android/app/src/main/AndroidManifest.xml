@@ -8,7 +8,7 @@
     <uses-permission android:name="android.permission.CAMERA" />
 
     <application
-        android:label="Mi Despensa"
+        android:label="KartaCore"
         android:icon="@mipmap/ic_launcher">
 
         <meta-data

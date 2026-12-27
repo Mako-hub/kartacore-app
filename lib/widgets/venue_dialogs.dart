@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:mi_despensa_app/l10n/app_strings.dart';
 import 'package:mi_despensa_app/models/data_models.dart';
 import 'package:mi_despensa_app/providers/app_config_provider.dart';
+import 'package:mi_despensa_app/utils/validators.dart';
 
 /// Crear la empresa propia. Quien la crea es su primer ADMIN.
 void showCreateCompanyDialog(
@@ -14,7 +15,7 @@ void showCreateCompanyDialog(
       title: 'company_create',
       hint: venues.isEmpty ? 'company_create_hint' : 'company_adopt_hint',
       hintArgs: {'venues': venues.map((venue) => venue.name).join(', ')},
-      fields: const ['company_name_label'],
+      fields: const [_Field('company_name_label')],
       missing: 'company_name_missing',
       onCreate: (values, _) => appConfig.createCompany(values.single),
     ),
@@ -30,27 +31,48 @@ void showCreateVenueDialog(BuildContext context, AppConfigProvider appConfig) {
     barrierDismissible: false,
     builder: (_) => _CreateDialog(
       title: 'declare_restaurant_title',
-      fields: const ['name_required_label', 'address_required_label'],
-      missing: 'complete_name_address',
+      fields: const [
+        _Field('name'),
+        _Field('venue_street'),
+        _Field('venue_postal_code', maxLength: 12),
+        _Field('venue_city'),
+        _Field('venue_country'),
+        _Field('phone', isPhone: true, maxLength: 30),
+      ],
+      missing: 'venue_missing',
       companies: companies,
       company: appConfig.companyById(appConfig.selectedRestaurant?.companyId) ??
           companies.first,
-      onCreate: (values, company) => appConfig.createVenue(company!.id,
-          name: values[0], address: values[1]),
+      onCreate: (values, company) {
+        final [name, street, postalCode, city, country, phone] = values;
+        return appConfig.createVenue(
+          company!.id,
+          name: name,
+          address: '$street, $postalCode $city, $country',
+          phoneNumber: phone.isEmpty ? null : phone,
+        );
+      },
     ),
   );
 }
 
-/// Datos obligatorios y un botón para crear. Si falla, no se pierde lo escrito.
-class _CreateDialog extends StatefulWidget {
-  static const int maxLength = 120;
+/// Un dato de la ventana. Todos son obligatorios menos el teléfono.
+class _Field {
+  final String label;
+  final bool isPhone;
+  final int maxLength;
 
+  const _Field(this.label, {this.isPhone = false, this.maxLength = 120});
+}
+
+/// Los datos y un botón para crear. Si falla, no se pierde lo escrito.
+class _CreateDialog extends StatefulWidget {
   final String title;
   final String? hint;
   final Map<String, Object?> hintArgs;
-  final List<String> fields;
+  final List<_Field> fields;
 
-  /// Aviso si queda algún campo vacío.
+  /// Aviso si queda algo obligatorio vacío; {fields} dice qué.
   final String missing;
   final List<Company> companies;
   final Company? company;
@@ -87,10 +109,29 @@ class _CreateDialogState extends State<_CreateDialog> {
     super.dispose();
   }
 
+  String? _errorIn(List<String> values) {
+    final missing = [
+      for (final (index, field) in widget.fields.indexed)
+        if (!field.isPhone && values[index].isEmpty)
+          context.trRead(field.label),
+    ];
+    if (missing.isNotEmpty) {
+      return context.trRead(widget.missing, {'fields': missing.join(', ')});
+    }
+    for (final (index, field) in widget.fields.indexed) {
+      if (!field.isPhone) continue;
+      final error = FormValidators.validateOptionalPhone(values[index],
+          lang: context.langCodeRead);
+      if (error != null) return error;
+    }
+    return null;
+  }
+
   Future<void> _create() async {
     final values = [for (final c in _controllers) c.text.trim()];
-    if (values.any((value) => value.isEmpty)) {
-      setState(() => _error = context.trRead(widget.missing));
+    final error = _errorIn(values);
+    if (error != null) {
+      setState(() => _error = error);
       return;
     }
     setState(() {
@@ -149,10 +190,18 @@ class _CreateDialogState extends State<_CreateDialog> {
                     controller: _controllers[index],
                     enabled: !_busy,
                     autofocus: index == 0,
-                    maxLength: _CreateDialog.maxLength,
+                    maxLength: field.maxLength,
+                    keyboardType: field.isPhone ? TextInputType.phone : null,
+                    textInputAction: index < widget.fields.length - 1
+                        ? TextInputAction.next
+                        : TextInputAction.done,
                     textCapitalization: TextCapitalization.words,
                     decoration: InputDecoration(
-                        labelText: context.tr(field), counterText: ''),
+                        labelText: context.tr(field.label) +
+                            (field.isPhone || widget.fields.length == 1
+                                ? ''
+                                : ' *'),
+                        counterText: ''),
                   ),
                 ],
                 if (_error case final error?) ...[

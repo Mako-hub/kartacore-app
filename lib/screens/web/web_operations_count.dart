@@ -159,6 +159,9 @@ class _WebOperationsCountState extends State<WebOperationsCount> {
                 text.trim().isEmpty
                     ? draft.remove(item.id)
                     : draft[item.id] = text;
+                context
+                    .read<InventoryManagementProvider>()
+                    .keepStockCountDraft();
               }),
             ),
           ),
@@ -252,7 +255,12 @@ class _WebOperationsCountState extends State<WebOperationsCount> {
             WebButton(
               label: context.tr('web_count_discard'),
               enabled: !saving,
-              onPressed: () => setState(draft.clear),
+              onPressed: () => setState(() {
+                draft.clear();
+                context
+                    .read<InventoryManagementProvider>()
+                    .keepStockCountDraft();
+              }),
             ),
             WebPrimaryButton(
               icon: Icons.check_rounded,

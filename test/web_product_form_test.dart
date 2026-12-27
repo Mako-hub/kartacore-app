@@ -15,6 +15,7 @@ import 'package:mi_despensa_app/screens/inventory/add_edit_product_screen.dart';
 import 'package:mi_despensa_app/screens/inventory/product_form_logic.dart';
 import 'package:mi_despensa_app/screens/web/web_inventory_screen.dart';
 import 'package:mi_despensa_app/screens/web/web_product_form.dart';
+import 'package:mi_despensa_app/screens/web/web_ui.dart';
 import 'package:mi_despensa_app/services/firestore_service.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -174,6 +175,70 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.text('Guardar').hitTestable(), findsOneWidget);
+    });
+  }
+
+  for (final (width, order) in const [
+    (
+      1366.0,
+      'name category brand sku description Subir '
+          'type quantity unit min max cost purchase conversion '
+          'location shelf station supplier expiry Checkbox to_buy '
+          'technical notes Cancelar',
+    ),
+    (
+      800.0,
+      'name category brand sku description Subir technical notes '
+          'type quantity unit min max cost purchase conversion '
+          'location shelf station supplier expiry Checkbox to_buy Cancelar',
+    ),
+  ]) {
+    testWidgets('Tab baja por cada columna, a ${width.toInt()} px',
+        (tester) async {
+      await pump(tester, size: Size(width, 900));
+      await open(tester);
+      await tap(tester, find.byType(Checkbox).last);
+      await tester.tap(field('name'));
+      await tester.pump();
+
+      String focused() {
+        String? found;
+        bool visit(Element element) {
+          final widget = element.widget;
+          found = switch (widget) {
+            Checkbox() => 'Checkbox',
+            WebButton(:final label) => label.split(' ').first,
+            Widget(key: ValueKey<String>(:final value))
+                when value.startsWith('field_') =>
+              value.substring('field_'.length),
+            _ => null,
+          };
+          return found == null;
+        }
+
+        final context = FocusManager.instance.primaryFocus!.context!;
+        if (visit(context as Element)) context.visitAncestorElements(visit);
+        return found ?? '?';
+      }
+
+      final names = order.split(' ');
+      final there = [focused()];
+      for (var i = 1; i < names.length; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        there.add(focused());
+      }
+      expect(there, names);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      final back = [focused()];
+      for (var i = 1; i < names.length; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        back.add(focused());
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      expect(back.reversed, names);
     });
   }
 

@@ -130,7 +130,7 @@ List<BoxShadow> webRestShadow(BuildContext context) {
 /// Cabecera unificada para TODAS las pantallas de la consola web.
 ///
 /// Usa siempre [WebPalette.title] (`#FFFFFF` en modo oscuro — idéntico a
-/// "Mi Despensa" en el sidebar — y `#181713` en modo claro).
+/// "KartaCore" en el sidebar — y `#181713` en modo claro).
 class WebPageHeader extends StatelessWidget {
   static const double _minTitleWidth = 220;
   static const double _titleActionsGap = 12;
@@ -345,6 +345,109 @@ class _WebHoverCardState extends State<WebHoverCard> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Contenido de una tarjeta con un número: nombre e ícono arriba, número abajo.
+class WebMetric extends StatelessWidget {
+  static const padding = EdgeInsets.symmetric(horizontal: 10, vertical: 6);
+
+  final String label;
+  final String value;
+  final IconData icon;
+
+  /// Color del ícono.
+  final Color tint;
+
+  /// null = color del texto.
+  final Color? valueColor;
+
+  /// Aclaración al lado del número.
+  final String? note;
+
+  const WebMetric({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.icon,
+    required this.tint,
+    this.valueColor,
+    this.note,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = webMuted(context);
+    final number = Text(
+      value,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: webTabular(
+        TextStyle(
+          fontSize: 20,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.03,
+          height: 1.1,
+          color: valueColor ?? Theme.of(context).colorScheme.onSurface,
+        ),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                label.toUpperCase(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w600,
+                  color: muted,
+                  letterSpacing: 0.06,
+                ),
+              ),
+            ),
+            Container(
+              width: 18,
+              height: 18,
+              decoration: BoxDecoration(
+                color: tint.withValues(
+                    alpha: WebPalette.isDark(context) ? 0.2 : 0.1),
+                borderRadius: BorderRadius.circular(5),
+              ),
+              child: Icon(icon, size: 12, color: tint),
+            ),
+          ],
+        ),
+        const SizedBox(height: 2),
+        if (note case final note?)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              number,
+              const SizedBox(width: 6),
+              Expanded(
+                child: Tooltip(
+                  message: note,
+                  child: Text(
+                    note,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 10.5, color: muted),
+                  ),
+                ),
+              ),
+            ],
+          )
+        else
+          number,
+      ],
     );
   }
 }

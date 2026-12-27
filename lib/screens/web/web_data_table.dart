@@ -1,10 +1,17 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:mi_despensa_app/screens/web/web_column_fit.dart';
 import 'package:mi_despensa_app/screens/web/web_sheet.dart';
+import 'package:mi_despensa_app/screens/web/web_table_page.dart';
 import 'package:mi_despensa_app/screens/web/web_ui.dart';
 import 'package:mi_despensa_app/services/print_sheet.dart';
 import 'package:mi_despensa_app/theme/web_theme.dart';
 
 /// Columna de [WebDataTable]. Con [sortKey] se puede ordenar tocando el título.
+///
+/// En pantalla mide lo que ocupa su contenido. [width] es el ancho de las que
+/// llevan botones o casillas, y [flex], la proporción en el papel.
 class WebColumn<T> {
   final String label;
   final int flex;
@@ -30,11 +37,47 @@ class WebColumn<T> {
     this.minTableWidth = 0,
   });
 
-  Widget wrap(Widget child) {
-    final cell = WebSheetCell.text(alignEnd: alignEnd, child: child);
-    return width == null
-        ? Expanded(flex: flex, child: cell)
-        : SizedBox(width: width, child: cell);
+  Widget wrap(Widget child, double width) => SizedBox(
+        width: width,
+        child: WebSheetCell.text(alignEnd: alignEnd, child: child),
+      );
+
+  /// Lugar para el ícono que algunas celdas llevan al lado del texto.
+  static const double _iconSpace = 20;
+
+  ColumnNeed need(BuildContext context, List<T> rows) {
+    final statuses = <String>{};
+    final texts = <({bool strong, bool mono}), Set<String>>{};
+    var custom = false;
+    for (final row in rows) {
+      switch (cell(context, row)) {
+        case WebCellText(:final value, :final strong, :final mono):
+          (texts[(strong: strong, mono: mono)] ??= {}).add(value);
+        case WebToneText(:final text) || WebSheetStatus(:final text):
+          statuses.add(text.toUpperCase());
+        default:
+          custom = true;
+      }
+    }
+    final contents = [
+      WebColumnFit.widest(context, statuses, WebSheetStatus.styleOf(context)),
+      for (final MapEntry(key: kind, value: values) in texts.entries)
+        WebColumnFit.widest(context, values,
+            WebCellText.styleOf(context, strong: kind.strong, mono: kind.mono)),
+      if (custom && width == null)
+        WebColumnFit.widest(
+              context,
+              [for (final row in rows) text?.call(row) ?? ''],
+              WebCellText.styleOf(context, strong: true),
+            ) +
+            _iconSpace,
+    ];
+    final fitted =
+        WebColumnFit.column(context, label, contents.reduce(math.max));
+    return (
+      width: custom ? math.max(fitted, width ?? 0) : fitted,
+      shrinks: width == null,
+    );
   }
 
   /// Un punto de [flex] equivale, en el papel, a este ancho de pantalla.
@@ -182,11 +225,22 @@ class _WebDataTableState<T> extends State<WebDataTable<T>> {
     final rows = _sorted();
     return Material(
       color: WebPalette.surface(context),
-      child: LayoutBuilder(
+      child: WebFitBuilder(
         builder: (context, constraints) {
-          final columns = [
+          final shown = [
             for (final (index, column) in widget.columns.indexed)
               if (constraints.maxWidth >= column.minTableWidth) (index, column),
+          ];
+          final widths = WebColumnFit.distribute(
+            [for (final (_, column) in shown) column.need(context, rows)],
+            constraints.maxWidth -
+                (widget.onSelectionChanged == null
+                    ? 0
+                    : WebSheetCheckbox.width),
+          );
+          final columns = [
+            for (final (position, (index, column)) in shown.indexed)
+              (index, column, widths[position]),
           ];
           final list = ListView.builder(
             shrinkWrap: widget.shrinkWrap,
@@ -210,7 +264,7 @@ class _WebDataTableState<T> extends State<WebDataTable<T>> {
     );
   }
 
-  Widget _buildHeader(List<(int, WebColumn<T>)> columns) {
+  Widget _buildHeader(List<(int, WebColumn<T>, double)> columns) {
     final onSelectionChanged = widget.onSelectionChanged;
     final ids = {for (final row in widget.rows) widget.idOf(row)};
     return WebSheetHeaderRow(
@@ -228,20 +282,23 @@ class _WebDataTableState<T> extends State<WebDataTable<T>> {
               ),
             ),
           ),
-        for (final (index, column) in columns)
-          column.wrap(WebSheetHeaderLabel(
-            column.label,
-            active: index == _sort,
-            ascending: _ascending,
-            onTap: column.sortKey == null ? null : () => _sortBy(index),
-          )),
+        for (final (index, column, width) in columns)
+          column.wrap(
+            WebSheetHeaderLabel(
+              column.label,
+              active: index == _sort,
+              ascending: _ascending,
+              onTap: column.sortKey == null ? null : () => _sortBy(index),
+            ),
+            width,
+          ),
       ],
     );
   }
 
   Widget _buildRow(
     BuildContext context,
-    List<(int, WebColumn<T>)> columns,
+    List<(int, WebColumn<T>, double)> columns,
     T row,
     int index,
   ) {
@@ -264,8 +321,8 @@ class _WebDataTableState<T> extends State<WebDataTable<T>> {
               ),
             ),
           ),
-        for (final (_, column) in columns)
-          column.wrap(column.cell(context, row)),
+        for (final (_, column, width) in columns)
+          column.wrap(column.cell(context, row), width),
       ],
     );
     return Material(
@@ -301,28 +358,39 @@ class WebCellText extends StatelessWidget {
     this.tooltip = false,
   });
 
+  /// Lo que se ve en la celda.
+  String get value => _hasText ? text!.trim() : '—';
+  bool get _hasText => text?.trim().isNotEmpty ?? false;
+
+  static TextStyle styleOf(
+    BuildContext context, {
+    bool strong = false,
+    bool mono = false,
+    Color? color,
+  }) {
+    final weight = strong ? FontWeight.w600 : FontWeight.w400;
+    return mono
+        ? webMono(context, fontSize: 11, fontWeight: weight, color: color)
+        : webSans(
+            context,
+            fontSize: strong ? 12.5 : 11.5,
+            fontWeight: weight,
+            color: color,
+          );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final value = text?.trim() ?? '';
-    final textColor = value.isEmpty
-        ? WebPalette.muted(context)
-        : color ??
-            (strong ? WebPalette.title(context) : WebPalette.ink2(context));
-    final weight = strong ? FontWeight.w600 : FontWeight.w400;
+    final textColor = _hasText
+        ? color ?? WebPalette.ink2(context)
+        : WebPalette.muted(context);
     final label = Text(
-      value.isEmpty ? '—' : value,
+      value,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: mono
-          ? webMono(context, fontSize: 11, fontWeight: weight, color: textColor)
-          : webSans(
-              context,
-              fontSize: strong ? 12.5 : 11.5,
-              fontWeight: weight,
-              color: textColor,
-            ),
+      style: styleOf(context, strong: strong, mono: mono, color: textColor),
     );
-    if (!tooltip || value.isEmpty) return label;
+    if (!tooltip || !_hasText) return label;
     return Tooltip(
       message: value,
       waitDuration: const Duration(milliseconds: 600),

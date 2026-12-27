@@ -98,12 +98,14 @@ class _WebReportAreasState extends State<WebReportAreas> {
           WebSheetTile(
             label: context.tr('web_rep_total'),
             value: webMoney(context, total),
+            icon: Icons.account_balance_wallet_outlined,
           ),
         for (final area in totals.take(_maxTiles))
           WebSheetTile(
             label: area.name,
             value:
                 canSeeCosts ? webMoney(context, area.value) : '${area.times}',
+            icon: Icons.storefront_outlined,
             active: area.id == areaId,
             onTap: () =>
                 setState(() => _areaId = area.id == areaId ? null : area.id),

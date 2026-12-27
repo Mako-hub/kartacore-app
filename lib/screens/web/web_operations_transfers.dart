@@ -17,14 +17,15 @@ import 'package:mi_despensa_app/widgets/request_actions.dart';
 import 'package:mi_despensa_app/widgets/transfer_actions.dart';
 
 enum _Filter {
-  all('web_inv_tile_total'),
-  incoming('transfer_to_receive'),
-  outgoing('transfer_on_the_way'),
-  short('transfer_with_missing');
+  all('web_inv_tile_total', Icons.swap_horiz_rounded),
+  incoming('transfer_to_receive', Icons.move_to_inbox_outlined),
+  outgoing('transfer_on_the_way', Icons.local_shipping_outlined),
+  short('transfer_with_missing', Icons.warning_amber_rounded);
 
   final String label;
+  final IconData icon;
 
-  const _Filter(this.label);
+  const _Filter(this.label, this.icon);
 
   bool matches(StockTransfer transfer, String venueId) => switch (this) {
         all => true,
@@ -121,7 +122,7 @@ class _WebOperationsTransfersState extends State<WebOperationsTransfers> {
           WebSheetTile(
             label: context.tr('request_tab'),
             value: '${requests.where((request) => request.isOpen).length}',
-            color: WebPalette.primaryInk(context),
+            icon: Icons.assignment_outlined,
             active: showRequests,
             onTap: () => setState(() => _showRequests = true),
           ),
@@ -134,6 +135,7 @@ class _WebOperationsTransfersState extends State<WebOperationsTransfers> {
           WebSheetTile(
             label: context.tr(filter.label),
             value: '${all.where((t) => filter.matches(t, _venueId)).length}',
+            icon: filter.icon,
             color: color,
             active: !showRequests && _filter == filter,
             onTap: () => setState(() {

@@ -17,15 +17,16 @@ import 'package:mi_despensa_app/utils/inventory_query.dart';
 import 'package:mi_despensa_app/widgets/order_actions.dart';
 
 enum _Filter {
-  all('web_inv_tile_total'),
-  late('orders_late'),
-  today('orders_today'),
-  short('order_short'),
-  rises('orders_rises');
+  all('web_inv_tile_total', Icons.receipt_long_outlined),
+  late('orders_late', Icons.schedule_rounded),
+  today('orders_today', Icons.event_outlined),
+  short('order_short', Icons.warning_amber_rounded),
+  rises('orders_rises', Icons.trending_up_rounded);
 
   final String label;
+  final IconData icon;
 
-  const _Filter(this.label);
+  const _Filter(this.label, this.icon);
 
   bool matches(SupplierOrder order, DateTime now) => switch (this) {
         all => true,
@@ -99,6 +100,7 @@ class _WebPurchaseOrdersState extends State<WebPurchaseOrders> {
           WebSheetTile(
             label: context.tr(filter.label),
             value: '${all.where((o) => filter.matches(o, now)).length}',
+            icon: filter.icon,
             color: color,
             active: _filter == filter,
             onTap: () => setState(() => _filter = filter),

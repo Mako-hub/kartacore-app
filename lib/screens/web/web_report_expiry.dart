@@ -58,17 +58,20 @@ class _WebReportExpiryState extends State<WebReportExpiry> {
         WebSheetTile(
           label: context.tr('web_rep_expired'),
           value: '$expired',
+          icon: Icons.event_busy_outlined,
           color: expired == 0 ? null : WebPalette.danger(context),
         ),
         WebSheetTile(
           label: context.tr('web_rep_expiring'),
           value: '${rows.length - expired}',
+          icon: Icons.event_outlined,
           color: WebPalette.warning(context),
         ),
         if (canSeeCosts)
           WebSheetTile(
             label: context.tr('web_inv_col_value'),
             value: webMoney(context, value),
+            icon: Icons.account_balance_wallet_outlined,
           ),
       ],
       toolbar: [

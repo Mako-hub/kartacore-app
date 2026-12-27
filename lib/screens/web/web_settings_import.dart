@@ -83,7 +83,7 @@ class _WebSettingsImportState extends State<WebSettingsImport> {
       widget.files.pick(accept: '.csv,.tsv,.txt,text/csv', onFile: _open);
 
   void _downloadTemplate() => widget.files.download(
-        'mi_despensa.csv',
+        'kartacore.csv',
         CsvInventoryParser.templateFile(context.langCodeRead),
       );
 

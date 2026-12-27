@@ -1,6 +1,6 @@
-# Guía de Deploy a Producción — Mi Despensa (Android + Firebase)
+# Guía de Deploy a Producción — KartaCore (Android + Firebase)
 
-Esta guía resume los pasos exactos para llevar **Mi Despensa** desde el piloto interno en un restaurante/hotel hasta **Google Play Store**.
+Esta guía resume los pasos exactos para llevar **KartaCore** desde el piloto interno en un restaurante/hotel hasta **Google Play Store**.
 
 ---
 
@@ -45,7 +45,7 @@ El archivo `android/app/build.gradle.kts` ya está preparado para leer `android/
 
 Google Play Store rechaza cualquier app con prefijo `com.example.*`.
 
-1. Elige tu ID definitivo (ej. `com.midespensa.gastronomia`).
+1. Elige tu ID definitivo (ej. `ch.makotech.kartacore`).
 2. Actualiza `applicationId` (y `namespace`) en `android/app/build.gradle.kts` y el paquete en `android/app/src/main/kotlin/.../MainActivity.kt`.
 3. Registra la nueva app Android en Firebase Console y regenera la configuración:
    ```bash
@@ -82,12 +82,20 @@ La consola web de escritorio es el mismo proyecto Flutter compilado para web (`k
 flutter build web --release --base-href /
 ```
 
-1. El ZIP debe contener **directamente en la raíz** todo el contenido de `build/web/`, incluido `.htaccess` (no dentro de una carpeta `web/`).
+1. El ZIP debe contener **directamente en la raíz** todo el contenido de `build/web/`, incluido `.htaccess` (no dentro de una carpeta `web/`). No incluir `.last_build_id` ni archivos privados.
 2. Mantener `build/web/.htaccess` en la raíz del sitio: declara el MIME de `.wasm`, envía cabeceras `no-cache` para `index.html`, `main.dart.js`, `flutter_bootstrap.js`, `flutter_service_worker.js` y assets de versión, y añade cabeceras de seguridad (`X-Content-Type-Options`, `Referrer-Policy`).
-3. Generar el archivo listo para subir (contenido de `build/web/` en la raíz) como `build/mi_despensa_web_hostinger.zip` y subirlo/descomprimirlo en el directorio público del dominio en Hostinger (`public_html` del sitio correspondiente).
+3. Guardar antes el ZIP publicado como `build/mi_despensa_web_anterior.zip`, para poder volver atrás. Generar el archivo listo para subir (contenido de `build/web/` en la raíz) como `build/mi_despensa_web_hostinger.zip` y subirlo/descomprimirlo en la carpeta pública del subdominio en Hostinger.
 4. Verificar tras desplegar que los hashes de `main.dart.js`, `flutter_bootstrap.js` y `flutter_service_worker.js` en producción coinciden con `build/web/` y que la consola carga sin errores de consola en navegador.
 
-Producción actual: **https://midespensa.makotech.ch/**
+5. El CDN y los navegadores guardan imágenes y fuentes durante días: al cambiar una imagen, cambiarle también el nombre.
+
+### Funciones del servidor (PHP)
+
+El sitio incluye archivos PHP para las invitaciones por correo y las noticias. No funcionan desde `localhost` con el servidor de Flutter; para probarlos, usar un servidor con PHP 8.3.
+
+Su configuración (credencial de servicio y lista de fuentes) va en una carpeta privada **fuera de `public_html`**. Nunca se sube a Git ni se incluye en el ZIP.
+
+Producción actual: **https://kartacore.makotech.ch/**
 
 ---
 

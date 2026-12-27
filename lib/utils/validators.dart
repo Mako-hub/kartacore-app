@@ -158,6 +158,17 @@ class FormValidators {
     return null;
   }
 
+  /// Vacío vale. Si no, solo números y los signos de un teléfono.
+  static String? validateOptionalPhone(String value, {String? lang}) {
+    const minDigits = 6;
+    final text = value.trim();
+    if (text.isEmpty) return null;
+    final digits = text.replaceAll(RegExp(r'\D'), '').length;
+    return RegExp(r'^\+?[\d\s()./-]+$').hasMatch(text) && digits >= minDigits
+        ? null
+        : AppStrings.translate(_lang(lang), 'val_phone_invalid');
+  }
+
   static String? validateDate(
     DateTime? value, {
     String? fieldName,

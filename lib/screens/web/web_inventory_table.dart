@@ -1,9 +1,13 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:mi_despensa_app/l10n/app_strings.dart';
 import 'package:mi_despensa_app/models/data_models.dart';
 import 'package:mi_despensa_app/providers/inventory_management_provider.dart';
+import 'package:mi_despensa_app/screens/web/web_column_fit.dart';
+import 'package:mi_despensa_app/screens/web/web_data_table.dart';
 import 'package:mi_despensa_app/screens/web/web_print.dart';
 import 'package:mi_despensa_app/screens/web/web_product_form.dart';
 import 'package:mi_despensa_app/screens/web/web_sheet.dart';
@@ -80,47 +84,63 @@ String webSignedMoney(BuildContext context, double value) {
 class _Column {
   final InventorySort sort;
   final String label;
-  final int flex;
-  final double? width;
   final bool alignEnd;
 
   const _Column(
     this.sort,
     this.label, {
-    this.flex = 0,
-    this.width,
     this.alignEnd = false,
   });
 
-  Widget wrap(Widget child) {
-    final cell = WebSheetCell.text(alignEnd: alignEnd, child: child);
-    return width == null
-        ? Expanded(flex: flex, child: cell)
-        : SizedBox(width: width, child: cell);
-  }
+  bool get isText => switch (sort) {
+        InventorySort.product ||
+        InventorySort.location ||
+        InventorySort.category ||
+        InventorySort.supplier =>
+          true,
+        _ => false,
+      };
+
+  Widget wrap(Widget child, double width) => SizedBox(
+        width: width,
+        child: WebSheetCell.text(alignEnd: alignEnd, child: child),
+      );
 }
 
 class WebInventoryTable extends StatelessWidget {
   static const double _menuWidth = 32;
 
+  /// La cantidad con sus botones de más y menos.
+  static const double _stepperWidth = 150;
+
+  /// Cada ícono al lado del nombre, con su separación.
+  static const double _iconWidth = 19;
+
   /// Por debajo, categoría y proveedor quedan solo en el panel de detalle.
   static const double _allColumnsMinWidth = 960;
 
   static const _columns = [
-    _Column(InventorySort.product, 'web_inv_col_product', flex: 5),
-    _Column(InventorySort.status, 'web_col_status', width: 132),
-    _Column(InventorySort.stock, 'web_inv_col_stock', width: 150),
-    _Column(InventorySort.minimum, 'web_inv_col_min',
-        width: 72, alignEnd: true),
-    _Column(InventorySort.location, 'filter_location', flex: 3),
-    _Column(InventorySort.category, 'filter_category', flex: 2),
-    _Column(InventorySort.supplier, 'web_inv_col_supplier', flex: 2),
-    _Column(InventorySort.expiry, 'expiry_date_label', width: 100),
-    _Column(InventorySort.value, 'web_inv_col_value',
-        width: 86, alignEnd: true),
+    _Column(InventorySort.product, 'web_inv_col_product'),
+    _Column(InventorySort.status, 'web_col_status'),
+    _Column(InventorySort.stock, 'web_inv_col_stock'),
+    _Column(InventorySort.minimum, 'web_inv_col_min', alignEnd: true),
+    _Column(InventorySort.location, 'filter_location'),
+    _Column(InventorySort.category, 'filter_category'),
+    _Column(InventorySort.supplier, 'web_inv_col_supplier'),
+    _Column(InventorySort.expiry, 'expiry_date_label'),
+    _Column(InventorySort.value, 'web_inv_col_value', alignEnd: true),
   ];
 
   final List<InventoryItem> items;
+
+  /// Productos de la empresa que este local no cargó: van al final, en cero.
+  final List<Product> unloaded;
+
+  /// Cargar uno de [unloaded]; null si no puede.
+  final ValueChanged<Product>? onLoad;
+
+  /// Quitar uno de [unloaded] de toda la empresa; null si no puede.
+  final ValueChanged<Product>? onRemove;
   final InventoryNames names;
   final DateTime now;
   final InventoryQuery query;
@@ -139,6 +159,9 @@ class WebInventoryTable extends StatelessWidget {
   const WebInventoryTable({
     super.key,
     required this.items,
+    this.unloaded = const [],
+    this.onLoad,
+    this.onRemove,
     required this.names,
     required this.now,
     required this.query,
@@ -158,15 +181,26 @@ class WebInventoryTable extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Material(
         color: WebPalette.surface(context),
-        child: LayoutBuilder(
+        child: WebFitBuilder(
           builder: (context, constraints) {
-            final columns = [
+            final shown = [
               for (final column in _columns)
                 if ((canSeeCosts || column.sort != InventorySort.value) &&
                     (constraints.maxWidth >= _allColumnsMinWidth ||
                         (column.sort != InventorySort.category &&
                             column.sort != InventorySort.supplier)))
                   column,
+            ];
+            final widths = WebColumnFit.distribute(
+              [
+                for (final column in shown)
+                  (width: _widthOf(context, column), shrinks: column.isText),
+              ],
+              constraints.maxWidth - WebSheetCheckbox.width - _menuWidth,
+            );
+            final columns = [
+              for (final (index, column) in shown.indexed)
+                (column, widths[index]),
             ];
             return Column(
               children: [
@@ -175,9 +209,10 @@ class WebInventoryTable extends StatelessWidget {
                   child: WebSheetRules(
                     child: ListView.builder(
                       itemExtent: WebSheet.rowHeight,
-                      itemCount: items.length,
-                      itemBuilder: (context, index) =>
-                          _buildRow(context, columns, index),
+                      itemCount: items.length + unloaded.length,
+                      itemBuilder: (context, index) => index < items.length
+                          ? _buildRow(context, columns, index)
+                          : _buildUnloaded(context, columns, index),
                     ),
                   ),
                 ),
@@ -187,7 +222,72 @@ class WebInventoryTable extends StatelessWidget {
         ),
       );
 
-  Widget _buildHeader(BuildContext context, List<_Column> columns) {
+  double _widthOf(BuildContext context, _Column column) {
+    double texts(String? Function(InventoryItem item) textOf,
+            {bool mono = false}) =>
+        WebColumnFit.widest(
+          context,
+          [for (final item in items) textOf(item) ?? '—'],
+          WebCellText.styleOf(context, mono: mono),
+        );
+    final content = switch (column.sort) {
+      InventorySort.product => _productWidth(context),
+      InventorySort.status => WebColumnFit.widest(
+          context,
+          [
+            for (final item in items)
+              stockStatusLabel(context.langCode, StockStatus.of(item)),
+            if (unloaded.isNotEmpty) context.tr('inventory_not_loaded'),
+          ].map((text) => text.toUpperCase()),
+          WebSheetStatus.styleOf(context),
+        ),
+      InventorySort.stock =>
+        _stepperWidth - WebSheetCell.textPadding.horizontal,
+      InventorySort.minimum => texts(_minimumText, mono: true),
+      InventorySort.location => texts(names.location),
+      InventorySort.category => texts(names.category),
+      InventorySort.supplier => texts(names.supplier),
+      InventorySort.expiry =>
+        texts((item) => _expiryText(context, item), mono: true),
+      InventorySort.value =>
+        texts((item) => _valueText(context, item), mono: true),
+    };
+    return WebColumnFit.column(context, context.tr(column.label), content);
+  }
+
+  double _productWidth(BuildContext context) {
+    final inventory = context.watch<InventoryManagementProvider>();
+    final namesByIcons = <int, List<String>>{};
+    for (final item in items) {
+      final icons = (item.onShoppingList ? 1 : 0) +
+          (inventory.onTheWay(item.id) > 0 ? 1 : 0);
+      (namesByIcons[icons] ??= []).add(item.productName);
+    }
+    final style = WebCellText.styleOf(context, strong: true);
+    return [
+      WebColumnFit.widest(
+          context, [for (final product in unloaded) product.name], style),
+      for (final MapEntry(key: icons, value: names) in namesByIcons.entries)
+        WebColumnFit.widest(context, names, style) + icons * _iconWidth,
+    ].reduce(math.max);
+  }
+
+  String _minimumText(InventoryItem item) =>
+      InventoryItemActions.formatQuantity(item.minimumStockLevel);
+
+  String? _expiryText(BuildContext context, InventoryItem item) =>
+      switch (item.expiryDate) {
+        final date? => DateFormat.yMd(context.langCode).format(date.toDate()),
+        null => null,
+      };
+
+  String? _valueText(BuildContext context, InventoryItem item) =>
+      switch (stockValue(item)) {
+        final value? => webMoney(context, value),
+        null => null,
+      };
+
+  Widget _buildHeader(BuildContext context, List<(_Column, double)> columns) {
     final count = items.where((item) => selectedIds.contains(item.id)).length;
     return WebSheetHeaderRow(
       children: [
@@ -203,19 +303,23 @@ class WebInventoryTable extends StatelessWidget {
                 : null,
           ),
         ),
-        for (final column in columns)
-          column.wrap(WebSheetHeaderLabel(
-            context.tr(column.label),
-            active: query.sort == column.sort,
-            ascending: query.ascending,
-            onTap: () => onSort(column.sort),
-          )),
+        for (final (column, width) in columns)
+          column.wrap(
+            WebSheetHeaderLabel(
+              context.tr(column.label),
+              active: query.sort == column.sort,
+              ascending: query.ascending,
+              onTap: () => onSort(column.sort),
+            ),
+            width,
+          ),
         const SizedBox(width: _menuWidth),
       ],
     );
   }
 
-  Widget _buildRow(BuildContext context, List<_Column> columns, int index) {
+  Widget _buildRow(
+      BuildContext context, List<(_Column, double)> columns, int index) {
     final item = items[index];
     final selected = selectedIds.contains(item.id);
     return Material(
@@ -241,8 +345,8 @@ class WebInventoryTable extends StatelessWidget {
                     : null,
               ),
             ),
-            for (final column in columns)
-              column.wrap(_buildCell(context, column.sort, item)),
+            for (final (column, width) in columns)
+              column.wrap(_buildCell(context, column.sort, item), width),
             SizedBox(
               width: _menuWidth,
               child: _RowMenu(
@@ -259,10 +363,71 @@ class WebInventoryTable extends StatelessWidget {
     );
   }
 
+  Widget _buildUnloaded(
+      BuildContext context, List<(_Column, double)> columns, int index) {
+    final product = unloaded[index - items.length];
+    final onLoad = this.onLoad;
+    final onRemove = this.onRemove;
+    Widget cell(InventorySort column) => switch (column) {
+          InventorySort.product => Text(
+              product.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: webSans(context,
+                  fontSize: 12.5, color: WebPalette.muted(context)),
+            ),
+          InventorySort.status => WebSheetStatus(
+              context.tr('inventory_not_loaded'),
+              color: WebPalette.muted(context),
+            ),
+          InventorySort.stock => WebCellText('0 ${product.unit}',
+              color: WebPalette.muted(context), mono: true),
+          _ => const WebCellText(null),
+        };
+    return Material(
+      key: ValueKey('unloaded_${product.id}'),
+      color: WebSheet.rowColor(context, index),
+      shape: Border(bottom: BorderSide(color: WebSheet.rowLine(context))),
+      child: InkWell(
+        onTap: onLoad == null ? null : () => onLoad(product),
+        hoverColor: WebPalette.primary(context).withValues(alpha: 0.1),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(
+                width: WebSheetCheckbox.width, child: WebSheetCell()),
+            for (final (column, width) in columns)
+              column.wrap(cell(column.sort), width),
+            SizedBox(
+              width: _menuWidth,
+              child: onRemove == null
+                  ? null
+                  : PopupMenuButton<void>(
+                      tooltip: context.tr('web_inv_more_actions'),
+                      padding: EdgeInsets.zero,
+                      itemBuilder: (context) => [
+                        PopupMenuItem(
+                          onTap: () => onRemove(product),
+                          child: Text(
+                            context.trRead('company_product_remove'),
+                            style: TextStyle(color: WebPalette.danger(context)),
+                          ),
+                        ),
+                      ],
+                      child: Center(
+                        child: Icon(Icons.more_horiz_rounded,
+                            size: 15, color: WebPalette.muted(context)),
+                      ),
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildCell(
       BuildContext context, InventorySort column, InventoryItem item) {
-    final expiry = item.expiryDate?.toDate();
-    final value = stockValue(item);
     return switch (column) {
       InventorySort.product => _buildProduct(context, item),
       InventorySort.status => webStockStatus(context, item),
@@ -272,20 +437,16 @@ class WebInventoryTable extends StatelessWidget {
           enabled: canAdjust,
           dense: true,
         ),
-      InventorySort.minimum => _number(
-          context, InventoryItemActions.formatQuantity(item.minimumStockLevel)),
-      InventorySort.location => _text(context, names.location(item)),
-      InventorySort.category => _text(context, names.category(item)),
-      InventorySort.supplier => _text(context, names.supplier(item)),
-      InventorySort.expiry => _number(
-          context,
-          expiry == null
-              ? null
-              : DateFormat.yMd(context.langCode).format(expiry),
-          color: webExpiryColor(context, item, now),
-        ),
-      InventorySort.value =>
-        _number(context, value == null ? null : webMoney(context, value)),
+      InventorySort.minimum => WebCellText(_minimumText(item), mono: true),
+      InventorySort.location =>
+        WebCellText(names.location(item), tooltip: true),
+      InventorySort.category =>
+        WebCellText(names.category(item), tooltip: true),
+      InventorySort.supplier =>
+        WebCellText(names.supplier(item), tooltip: true),
+      InventorySort.expiry => WebCellText(_expiryText(context, item),
+          color: webExpiryColor(context, item, now), mono: true),
+      InventorySort.value => WebCellText(_valueText(context, item), mono: true),
     };
   }
 
@@ -304,7 +465,7 @@ class WebInventoryTable extends StatelessWidget {
                 context,
                 fontSize: 12.5,
                 fontWeight: FontWeight.w600,
-                color: WebPalette.title(context),
+                color: WebPalette.ink2(context),
               ),
             ),
           ),
@@ -331,33 +492,6 @@ class WebInventoryTable extends StatelessWidget {
       ],
     );
   }
-
-  Widget _text(BuildContext context, String? text) => _cellText(
-        text,
-        webSans(context, fontSize: 11.5, color: _textColor(context, text)),
-      );
-
-  /// Números y fechas, con letra de consola.
-  Widget _number(BuildContext context, String? text, {Color? color}) =>
-      _cellText(
-        text,
-        webMono(
-          context,
-          fontSize: 11,
-          color:
-              text == null || color == null ? _textColor(context, text) : color,
-        ),
-      );
-
-  Color _textColor(BuildContext context, String? text) =>
-      text == null ? WebPalette.muted(context) : WebPalette.ink2(context);
-
-  Widget _cellText(String? text, TextStyle style) => Text(
-        text ?? '—',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: style,
-      );
 }
 
 class _RowMenu extends StatelessWidget {

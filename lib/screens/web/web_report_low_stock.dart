@@ -57,14 +57,18 @@ class _WebReportLowStockState extends State<WebReportLowStock> {
         WebSheetTile(
           label: context.tr('low_stock_replenish'),
           value: '${rows.length}',
+          icon: Icons.warning_amber_rounded,
         ),
         if (canSeeCosts) ...[
           WebSheetTile(
             label: context.tr('web_rep_restock_cost'),
             value: webMoney(context, cost),
+            icon: Icons.account_balance_wallet_outlined,
           ),
           WebSheetTile(
-              label: context.tr('web_count_unpriced'), value: '$unpriced'),
+              label: context.tr('web_count_unpriced'),
+              value: '$unpriced',
+              icon: Icons.money_off_rounded),
         ],
       ],
       toolbar: [

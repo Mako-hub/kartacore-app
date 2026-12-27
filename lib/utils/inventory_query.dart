@@ -122,6 +122,19 @@ class InventoryQuery {
       supplierId != null ||
       station != null;
 
+  /// Los productos de [products], sin cargar en el local, que se muestran: solo
+  /// tienen nombre y código, así que cualquier otro filtro los oculta.
+  List<Product> applyToCatalog(List<Product> products) {
+    if (copyWith(search: '').hasFilters) return const [];
+    final text = fold(search.trim());
+    return [
+      for (final product in products)
+        if (fold(product.name).contains(text) ||
+            fold(product.barcode ?? '').contains(text))
+          product,
+    ];
+  }
+
   /// Los filtros usan funciones para poder volver a null ("todos").
   InventoryQuery copyWith({
     String? search,

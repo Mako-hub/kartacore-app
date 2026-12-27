@@ -195,20 +195,28 @@ class _WebCompanyScreenState extends State<WebCompanyScreen> {
         WebSheetTile(
           label: context.tr('stock_value'),
           value: _totals(summary.totals((venue) => venue.value)),
+          icon: Icons.account_balance_wallet_outlined,
         ),
-        for (final (filter, label, color) in [
-          (StockFilter.out, 'web_inv_tile_out', danger),
-          (StockFilter.low, 'filter_low', warning),
-          (StockFilter.expiring, 'filter_expiring', info),
+        for (final (filter, label, icon, color) in [
+          (
+            StockFilter.out,
+            'web_inv_tile_out',
+            Icons.remove_shopping_cart_outlined,
+            danger
+          ),
+          (StockFilter.low, 'filter_low', Icons.warning_amber_rounded, warning),
+          (StockFilter.expiring, 'filter_expiring', Icons.event_outlined, info),
         ])
           WebSheetTile(
             label: context.tr(label),
             value: '${summary.count(filter)}',
+            icon: icon,
             color: color,
           ),
         WebSheetTile(
           label: context.tr('company_waste_30'),
           value: _totals(summary.totals((venue) => venue.wasteCost)),
+          icon: Icons.trending_down_rounded,
           color: danger,
         ),
       ],

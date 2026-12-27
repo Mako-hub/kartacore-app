@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="assets/icons/app_icon.png" alt="Mi Despensa" width="112" />
+  <img src="assets/icons/app_icon.png" alt="KartaCore" width="112" />
 </p>
 
-<h1 align="center">Mi Despensa</h1>
+<h1 align="center">KartaCore</h1>
 
 <p align="center">
   🌐 <strong>English</strong> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.it.md">Italiano</a>
@@ -25,12 +25,12 @@
 
 ## From Android-only app to Android + Web console
 
-Mi Despensa started as an **Android-only, offline-first app** designed for kitchen brigades working on the floor. From the same Flutter codebase it now ships **two complementary surfaces** that share the same Firebase Authentication, Firestore data, roles and real-time updates:
+KartaCore started as an **Android-only, offline-first app** designed for kitchen brigades working on the floor. From the same Flutter codebase it now ships **two complementary surfaces** that share the same Firebase Authentication, Firestore data, roles and real-time updates:
 
 | Surface | Audience | What it is |
 |---|---|---|
 | **Android app** | Kitchen, bar, storeroom, maintenance, floor | The field tool: camera scanning (ML Kit OCR / labels / barcode), offline-first Firestore, QR label sheets, WhatsApp/text sharing and native printing. |
-| **Web console (desktop dashboard)** | Owners, managers, purchasing, administration | A responsive desktop management console served at [midespensa.makotech.ch](https://midespensa.makotech.ch/): sidebar workspace, dense executive dashboard, live inventory, purchases, operations, reports and settings. |
+| **Web console (desktop dashboard)** | Owners, managers, purchasing, administration | A responsive desktop management console served at [kartacore.makotech.ch](https://kartacore.makotech.ch/): sidebar workspace, dense executive dashboard, live inventory, purchases, operations, reports and settings. |
 
 The web console is in **active expansion**: it already centralises a rich executive view and the main management workflows, and it is being completed with more metrics, dashboards and desktop modules on top of the same shared data. Android remains the capture-first companion for the floor.
 
@@ -40,7 +40,7 @@ The web console is in **active expansion**: it already centralises a rich execut
 
 In high-volume kitchens and hotels with multiple stations, shifts, and staff turnover, the challenge isn't just knowing *how much is left* — it's knowing **where every ingredient or pan belongs without losing minutes mid-service**, tracking expiry dates, logging real waste, maintaining the cold chain (HACCP), and coordinating supplier orders.
 
-**Mi Despensa** designs dedicated workflows for every role:
+**KartaCore** designs dedicated workflows for every role:
 
 | Station / Role | Key tools in the app |
 |---|---|
@@ -150,7 +150,7 @@ flutter build apk --release --split-per-abi \
 flutter build web --release --base-href /
 ```
 
-Deploy the **contents of `build/web/` directly at the website root**, including `.htaccess` (WASM MIME type, `no-cache` headers for the Flutter entry points, and security headers). A ready-to-upload archive with everything at the root is generated at `build/mi_despensa_web_hostinger.zip` and served at **https://midespensa.makotech.ch/**.
+Deploy the **contents of `build/web/` directly at the website root**, including `.htaccess` (WASM MIME type, `no-cache` headers for the Flutter entry points, and security headers). A ready-to-upload archive with everything at the root is generated at `build/mi_despensa_web_hostinger.zip` and served at **https://kartacore.makotech.ch/**.
 
 ---
 

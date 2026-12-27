@@ -21,6 +21,7 @@ import 'package:mi_despensa_app/providers/inventory_management_provider.dart';
 import 'package:mi_despensa_app/providers/reporting_provider.dart';
 import 'package:mi_despensa_app/providers/theme_provider.dart';
 import 'package:mi_despensa_app/screens/auth/email_verification_screen.dart';
+import 'package:mi_despensa_app/screens/auth/invite_screen.dart';
 import 'package:mi_despensa_app/screens/auth/login_screen.dart';
 import 'package:mi_despensa_app/screens/inventory/inventory_list_screen.dart';
 import 'package:mi_despensa_app/screens/auth/register_screen.dart';
@@ -76,7 +77,8 @@ void main() async {
           ChangeNotifierProvider<LocaleProvider>(
               create: (_) => LocaleProvider()),
           ChangeNotifierProvider<AppConfigProvider>(
-            create: (_) => AppConfigProvider(authService, firestoreService),
+            create: (_) => AppConfigProvider(authService, firestoreService,
+                remembersVenue: kIsWeb),
           ),
           ChangeNotifierProvider<ProductCatalogProvider>(
             create: (_) => ProductCatalogProvider(firestoreService),
@@ -106,7 +108,7 @@ class MyApp extends StatelessWidget {
     final localeProvider = Provider.of<LocaleProvider>(context);
 
     return MaterialApp(
-      title: 'Mi Despensa',
+      title: 'KartaCore',
       debugShowCheckedModeBanner: false,
       themeMode: themeProvider.themeMode,
       theme: kIsWeb ? WebThemeData.light() : AppTheme.light,
@@ -120,7 +122,10 @@ class MyApp extends StatelessWidget {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      home: const AuthGate(),
+      home: InviteGate(
+        link: kIsWeb ? Uri.base.queryParameters['invitacion'] : null,
+        child: const AuthGate(),
+      ),
       routes: {
         '/login': (context) => const AuthGate(),
         '/register': (context) => const RegisterScreen(),
@@ -181,7 +186,7 @@ class SplashScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     // Para que el dibujo ya esté cuando se levanta la campana del login.
-    unawaited(precacheImage(BrandPanel.drawing, context));
+    unawaited(precacheImage(BrandPanel.icon, context));
 
     return Scaffold(
       body: Center(
@@ -191,7 +196,7 @@ class SplashScreen extends StatelessWidget {
             ClipRRect(
               borderRadius: BorderRadius.circular(26),
               child: Image.asset(
-                'assets/icons/app_icon.png',
+                'assets/icons/app_icon_2.png',
                 width: 92,
                 height: 92,
                 fit: BoxFit.cover,

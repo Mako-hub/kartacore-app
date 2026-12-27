@@ -129,6 +129,9 @@ abstract class FirestoreService {
   /// Locales de la empresa de [restaurantId], también él. Vacío sin empresa.
   Stream<List<CompanyVenue>> watchCompanyVenues(String restaurantId);
 
+  /// Productos que comparte la empresa de [restaurantId]. Vacío sin empresa.
+  Stream<List<Product>> watchCompanyProducts(String restaurantId);
+
   /// Pone al día los nombres que ve el personal. Solo un ADMIN puede.
   Future<void> syncCompanyVenues(String companyId, List<CompanyVenue> venues);
 
@@ -267,12 +270,26 @@ abstract class FirestoreService {
     DateTime? endDate,
   });
 
+  /// Los últimos [limit] movimientos del local desde [since], en vivo.
+  Stream<List<ActivityLogEntry>> watchActivity(
+    String restaurantId, {
+    required DateTime since,
+    required int limit,
+  });
+
   // Subida de imágenes
   Future<String> uploadImage(
     Uint8List imageBytes,
     String path, {
     String contentType = 'image/jpeg',
   });
+
+  // Copia de los datos en este equipo
+  /// Si quedan cambios sin llegar al servidor. Ante la duda, dice que sí.
+  Future<bool> hasUnsentWrites();
+
+  /// Borra la copia. Después hay que volver a abrir la app.
+  Future<void> clearLocalData();
 
   // Cierre de mes
   /// Guarda el cierre y, aparte, su plata. Reemplaza al que hubiera.

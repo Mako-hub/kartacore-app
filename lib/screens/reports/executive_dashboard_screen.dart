@@ -798,80 +798,18 @@ class _KpiCard extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final muted = webMuted(context);
-
-    return WebHoverCard(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      lift: false,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  title.toUpperCase(),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w600,
-                    color: muted,
-                    letterSpacing: 0.06,
-                  ),
-                ),
-              ),
-              Container(
-                width: 18,
-                height: 18,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: isDark ? 0.2 : 0.1),
-                  borderRadius: BorderRadius.circular(5),
-                ),
-                child: Icon(icon, size: 12, color: color),
-              ),
-            ],
-          ),
-          const SizedBox(height: 2),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Text(
-                value,
-                maxLines: 1,
-                style: webTabular(
-                  TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.03,
-                    height: 1.1,
-                    color: highlight ? color : theme.colorScheme.onSurface,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Tooltip(
-                  message: subtitle,
-                  child: Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 10.5, color: muted),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => WebHoverCard(
+        padding: WebMetric.padding,
+        lift: false,
+        child: WebMetric(
+          label: title,
+          value: value,
+          note: subtitle,
+          icon: icon,
+          tint: color,
+          valueColor: highlight ? color : null,
+        ),
+      );
 }
 
 class _BreakdownRow extends StatelessWidget {

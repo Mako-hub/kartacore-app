@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mi_despensa_app/l10n/app_strings.dart';
@@ -30,6 +31,7 @@ import 'package:mi_despensa_app/utils/purchase_order.dart';
 import 'package:mi_despensa_app/widgets/inventory_item_actions.dart';
 import 'package:mi_despensa_app/utils/validators.dart';
 import 'package:mi_despensa_app/utils/item_costs.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class FakeAuthService implements AuthService {
   final _controller = StreamController<AppUser?>.broadcast();
@@ -48,6 +50,11 @@ class FakeAuthService implements AuthService {
 
   @override
   bool get isCurrentUserEmailVerified => emailVerified;
+
+  String? idToken;
+
+  @override
+  Future<String?> getIdToken() async => idToken;
 
   @override
   Future<void> sendEmailVerification() async {
@@ -93,6 +100,15 @@ class FakeAuthService implements AuthService {
 }
 
 class FakeFirestoreService implements FirestoreService {
+  bool unsentWrites = false;
+  int localDataCleared = 0;
+
+  @override
+  Future<bool> hasUnsentWrites() async => unsentWrites;
+
+  @override
+  Future<void> clearLocalData() async => localDataCleared++;
+
   final Map<String, AppUser> users = {};
   final Map<String, Restaurant> restaurants = {};
   final Map<String, Map<String, Product>> products = {};
@@ -298,6 +314,7 @@ class FakeFirestoreService implements FirestoreService {
   Future<void> createProduct(Product product, String restaurantId) async {
     products.putIfAbsent(_catalogOf(restaurantId), () => {})[product.id] =
         product;
+    _productsChanged.add(null);
   }
 
   @override
@@ -399,6 +416,20 @@ class FakeFirestoreService implements FirestoreService {
   final Map<String, StockTransfer> transfers = {};
   final Map<String, Map<String, dynamic>> itemCosts = {};
   final _transfersChanged = StreamController<void>.broadcast();
+
+  final _productsChanged = StreamController<void>.broadcast();
+
+  @override
+  Stream<List<Product>> watchCompanyProducts(String restaurantId) =>
+      Stream.multi((controller) {
+        Future<void> send() async =>
+            controller.add(restaurants[restaurantId]?.companyId == null
+                ? const []
+                : await getAllProducts(restaurantId));
+        send();
+        final changes = _productsChanged.stream.listen((_) => send());
+        controller.onCancel = changes.cancel;
+      });
 
   @override
   Stream<List<CompanyVenue>> watchCompanyVenues(String restaurantId) =>
@@ -799,6 +830,17 @@ class FakeFirestoreService implements FirestoreService {
   }
 
   @override
+  Stream<List<ActivityLogEntry>> watchActivity(
+    String restaurantId, {
+    required DateTime since,
+    required int limit,
+  }) async* {
+    final all =
+        await getActivityLogs(restaurantId: restaurantId, startDate: since);
+    yield all.take(limit).toList();
+  }
+
+  @override
   Future<List<ActivityLogEntry>> getActivityLogs({
     String? restaurantId,
     DateTime? startDate,
@@ -864,7 +906,7 @@ void main() {
   group('ProductLookupService & ExternalProduct', () {
     test('prioriza nombre en español y limpia categoría', () async {
       final mockClient = MockClient((request) async {
-        expect(request.headers['User-Agent'], contains('MiDespensaApp'));
+        expect(request.headers['User-Agent'], contains('KartaCoreApp'));
         return http.Response(
           json.encode({
             'status': 1,
@@ -915,6 +957,39 @@ void main() {
     tearDown(() {
       config.dispose();
       auth.dispose();
+    });
+
+    test('en la web vuelve al último local usado', () async {
+      SharedPreferences.setMockInitialValues({});
+      final user = AppUser(
+          uid: 'u1', role: UserRole.viewer, assignedRestaurants: ['a', 'b']);
+      for (final id in ['a', 'b']) {
+        firestore.restaurants[id] = Restaurant(
+            id: id,
+            name: id,
+            address: 'x',
+            ownerId: 'u1',
+            assignedUsers: ['u1'],
+            userRoles: {'u1': UserRole.owner.toString()});
+      }
+      Future<AppConfigProvider> enter({required bool remembers}) async {
+        final config =
+            AppConfigProvider(auth, firestore, remembersVenue: remembers);
+        addTearDown(config.dispose);
+        await config.syncAfterAuth(user);
+        return config;
+      }
+
+      final first = await enter(remembers: true);
+      expect(first.selectedRestaurant?.id, 'a');
+      await first.setSelectedRestaurant(firestore.restaurants['b']);
+      await pumpEventQueue();
+      expect((await enter(remembers: true)).selectedRestaurant?.id, 'b');
+      expect((await enter(remembers: false)).selectedRestaurant?.id, 'a');
+
+      // Si ya no tiene acceso, abre el primero.
+      firestore.restaurants.remove('b');
+      expect((await enter(remembers: true)).selectedRestaurant?.id, 'a');
     });
 
     test('usuario recién registrado (viewer) puede crear restaurante',
@@ -1264,6 +1339,69 @@ void main() {
         expect(firestore.invites, isEmpty);
       });
 
+      group('dos empresas que no se conocen', () {
+        Restaurant venueOf(String id, String companyId) => Restaurant(
+              id: id,
+              name: id,
+              address: '',
+              ownerId: '',
+              companyId: companyId,
+              assignedUsers: const [],
+              userRoles: const {},
+            );
+        Company companyOf(String id, List<String> admins) => Company(
+            id: id, name: id, admins: [for (final uid in admins) person(uid)]);
+
+        test('cada ADMIN ve solo la suya', () async {
+          firestore.companies['ca'] = companyOf('ca', ['alberto']);
+          firestore.companies['co'] = companyOf('co', ['orlando']);
+          firestore.restaurants['hotel'] = venueOf('hotel', 'ca');
+          firestore.restaurants['bar'] = venueOf('bar', 'co');
+
+          await config.syncAfterAuth(person('alberto'));
+          expect(config.venues.map((v) => v.id), ['hotel']);
+          expect(config.companies.map((c) => c.id), ['ca']);
+
+          await config.syncAfterAuth(person('orlando'));
+          expect(config.venues.map((v) => v.id), ['bar']);
+          expect(config.companies.map((c) => c.id), ['co']);
+        });
+
+        test('no se acepta la invitación de otra empresa', () async {
+          firestore.companies['ca'] = companyOf('ca', ['alberto']);
+          firestore.companies['co'] = companyOf('co', ['orlando']);
+          firestore.restaurants['hotel'] = venueOf('hotel', 'ca');
+          firestore.restaurants['bar'] = venueOf('bar', 'co');
+          await config.syncAfterAuth(person('orlando'));
+          await config.invite('alberto@test.com', adminOf: 'co');
+          await config
+              .invite('alberto@test.com', roles: {'bar': UserRole.employee});
+
+          await config.syncAfterAuth(person('alberto'));
+          expect(config.pendingInvites, hasLength(2));
+          for (final invite in config.pendingInvites) {
+            await expectLater(config.acceptInvite(invite),
+                throwsA(isA<OtherCompanyException>()));
+          }
+          expect(config.venues.map((v) => v.id), ['hotel']);
+          expect(firestore.restaurants['bar']!.assignedUsers, isEmpty);
+        });
+
+        test('si un correo ya quedó en dos, solo se abre una', () async {
+          firestore.companies['ca'] = companyOf('ca', ['alberto']);
+          firestore.companies['co'] = companyOf('co', ['alberto']);
+          firestore.restaurants['hotel'] = venueOf('hotel', 'ca');
+          firestore.restaurants['bar'] = venueOf('bar', 'co');
+
+          await config.syncAfterAuth(person('alberto'));
+
+          expect(config.companies, hasLength(1));
+          expect(config.venues, hasLength(1));
+          expect(
+              config.selectedRestaurant?.companyId, config.companies.single.id);
+        });
+      });
+
       test('rechazar una invitación la borra sin dar acceso', () async {
         await startCompany(['Hotel']);
         await config
@@ -1440,6 +1578,50 @@ void main() {
         expect(firestore.logs, hasLength(logs));
       });
 
+      group('al volver a haber deja de estar agotado', () {
+        for (final (how, refill) in <(String, Future<void> Function())>[
+          (
+            'contando',
+            () => provider.applyStockTake(
+                restaurantId: 'r1',
+                countedQuantities: {seen.id: 8},
+                userEmail: 'a')
+          ),
+          (
+            'con el botón +',
+            () => provider.adjustInventoryQuantity(seen, 'r1', 8, 'a')
+          ),
+          (
+            'escribiendo la cantidad',
+            () => provider.updateInventoryQuantity(seen.id, 'r1', 8, 'a')
+          ),
+          (
+            'desde la ficha',
+            () => provider.updateInventoryItem(
+                stored().copyWith(quantity: 8), 'r1',
+                original: stored())
+          ),
+        ]) {
+          test(how, () async {
+            await provider.adjustInventoryQuantity(seen, 'r1', -10, 'a');
+            expect(stored().isOutOfService86, isTrue);
+            await refill();
+            expect(stored().quantity, 8);
+            expect(stored().isOutOfService86, isFalse);
+          });
+        }
+
+        test('lo marcado a mano con stock sigue marcado', () async {
+          await provider.toggleOutOfService86(
+              item: seen, restaurantId: 'r1', is86: true);
+          await provider.applyStockTake(
+              restaurantId: 'r1',
+              countedQuantities: {seen.id: 8},
+              userEmail: 'a');
+          expect(stored().isOutOfService86, isTrue);
+        });
+      });
+
       test('con sincronización activa no cuenta dos veces', () async {
         provider.startWatchingInventory('r1');
         await pumpEventQueue();
@@ -1539,8 +1721,20 @@ void main() {
         () async {
       await provider.addLocation('heladera', 'r1', null);
       final added = await provider.seedDefaultLocations('r1');
-      expect(added, kDefaultLocationNames.length - 1);
-      expect(provider.locations.length, kDefaultLocationNames.length);
+      expect(added, kDefaultLocationSpecs.length - 1);
+      expect(provider.locations.length, kDefaultLocationSpecs.length);
+    });
+
+    test('las ubicaciones sugeridas van en el idioma y no se repiten en otro',
+        () async {
+      final before = Intl.defaultLocale;
+      addTearDown(() => Intl.defaultLocale = before);
+      Intl.defaultLocale = 'de';
+      await provider.seedDefaultLocations('r1');
+      expect(provider.locations.map((l) => l.name),
+          containsAll(['Kühlschrank', 'Trockenlager', 'Küche']));
+      Intl.defaultLocale = 'fr';
+      expect(await provider.seedDefaultLocations('r1'), 0);
     });
   });
 

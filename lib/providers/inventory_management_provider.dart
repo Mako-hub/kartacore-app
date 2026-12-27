@@ -7,12 +7,14 @@ import 'package:mi_despensa_app/models/stock_request.dart';
 import 'package:mi_despensa_app/models/stock_transfer.dart';
 import 'package:mi_despensa_app/models/supplier_order.dart';
 import 'package:mi_despensa_app/services/firestore_service.dart';
+import 'package:mi_despensa_app/utils/company_catalog.dart';
 import 'package:mi_despensa_app/utils/default_locations.dart';
 import 'package:mi_despensa_app/utils/hospitality_presets.dart';
 import 'package:mi_despensa_app/utils/inventory_query.dart';
 import 'package:mi_despensa_app/utils/item_group.dart';
 import 'package:mi_despensa_app/utils/menu_calculator.dart';
 import 'package:mi_despensa_app/utils/purchase_order.dart';
+import 'package:mi_despensa_app/utils/stock_count_store.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:uuid/uuid.dart';
 import 'package:mi_despensa_app/utils/item_costs.dart';
@@ -39,6 +41,8 @@ class InventoryManagementProvider with ChangeNotifier {
   StreamSubscription<List<StockRequest>>? _requestsSubscription;
   StreamSubscription<List<CompanyVenue>>? _venuesSubscription;
   StreamSubscription<List<Area>>? _areasSubscription;
+  StreamSubscription<List<Product>>? _productsSubscription;
+  List<Product> _companyProducts = const [];
   StreamSubscription<List<SupplierOrder>>? _ordersSubscription;
   String? _watchingRestaurantId;
   bool _watchingCosts = false;
@@ -48,16 +52,43 @@ class InventoryManagementProvider with ChangeNotifier {
   /// Conteo web a medio cargar, por id de ítem: sobrevive al cambio de pantalla.
   final Map<String, String> stockCountDraft = {};
   String? _stockCountOwner;
-  bool _isSavingStockCount = false;
+  static const _countStore = StockCountStore();
 
-  bool get isSavingStockCount => _isSavingStockCount;
+  /// Cuánto se espera al servidor antes de liberar la pantalla del conteo.
+  static const _slowAfter = Duration(seconds: 3);
+  int _savingStockCounts = 0;
+
+  bool get isSavingStockCount => _savingStockCounts > 0;
   String? get cleaningError => _cleaningError;
 
   /// El borrador de [owner] (local y usuario); el de otro se descarta.
   Map<String, String> stockCountDraftOf(String owner) {
-    if (_stockCountOwner != owner) stockCountDraft.clear();
+    if (_stockCountOwner != owner) {
+      stockCountDraft.clear();
+      if (_stockCountOwner != null) unawaited(_countStore.clear());
+    }
     _stockCountOwner = owner;
     return stockCountDraft;
+  }
+
+  /// Guarda en el equipo el borrador, después de cambiarlo.
+  void keepStockCountDraft() {
+    final owner = _stockCountOwner;
+    if (owner != null) unawaited(_countStore.save(owner, stockCountDraft));
+  }
+
+  /// Recupera el borrador de [owner] después de recargar la página. Devuelve
+  /// si hay algo cargado.
+  Future<bool> restoreStockCountDraft(String owner) async {
+    if (stockCountDraftOf(owner).isNotEmpty) return true;
+    final saved = await _countStore.load(owner);
+    // Mientras tanto pudo cambiar el local o empezar otro conteo.
+    if (_stockCountOwner != owner) return false;
+    if (stockCountDraft.isEmpty && saved.isNotEmpty) {
+      stockCountDraft.addAll(saved);
+      notifyListeners();
+    }
+    return stockCountDraft.isNotEmpty;
   }
 
   bool _isLoading = false;
@@ -106,6 +137,12 @@ class InventoryManagementProvider with ChangeNotifier {
       .where((venue) => venue.id == _watchingRestaurantId)
       .firstOrNull
       ?.companyName;
+
+  /// Productos de la empresa que el local activo todavía no cargó, por nombre.
+  /// Vacío hasta saber qué tiene el local.
+  List<Product> get unloadedProducts => _isLoading || _error != null
+      ? const []
+      : productsMissingFrom(_inventoryItems, _companyProducts);
 
   /// Áreas del local activo, por nombre. Sin áreas no se ofrece retirar.
   List<Area> get areas => _areas;
@@ -235,6 +272,14 @@ class InventoryManagementProvider with ChangeNotifier {
       },
       onError: (Object e) => debugPrint('Failed to watch venues: $e'),
     );
+    _productsSubscription =
+        _firestoreService.watchCompanyProducts(restaurantId).listen(
+      (products) {
+        _companyProducts = products;
+        notifyListeners();
+      },
+      onError: (Object e) => debugPrint('Failed to watch products: $e'),
+    );
     _areasSubscription = _firestoreService.watchAreas(restaurantId).listen(
       (areas) {
         _areas = [...areas]..sort((a, b) =>
@@ -250,14 +295,17 @@ class InventoryManagementProvider with ChangeNotifier {
     _requestsSubscription?.cancel();
     _venuesSubscription?.cancel();
     _areasSubscription?.cancel();
+    _productsSubscription?.cancel();
     _transfersSubscription = null;
     _requestsSubscription = null;
     _venuesSubscription = null;
     _areasSubscription = null;
+    _productsSubscription = null;
     _transfers = const [];
     _requests = const [];
     _companyVenues = const [];
     _areas = const [];
+    _companyProducts = const [];
     _transfersError = null;
   }
 
@@ -282,6 +330,8 @@ class InventoryManagementProvider with ChangeNotifier {
     _temperatureLogs = [];
     _cleaningTasks = [];
     stockCountDraft.clear();
+    _stockCountOwner = null;
+    unawaited(_countStore.clear());
     _error = null;
     _suppliersError = null;
     _isLoading = false;
@@ -419,16 +469,14 @@ class InventoryManagementProvider with ChangeNotifier {
   Future<int> seedDefaultLocations(String restaurantId) async {
     try {
       final existing = await _firestoreService.getLocations(restaurantId);
-      final existingNames =
-          existing.map((l) => l.name.trim().toLowerCase()).toSet();
 
       var added = 0;
       for (final spec in kDefaultLocationSpecs) {
-        if (existingNames.contains(spec.name.toLowerCase())) continue;
+        if (existing.any((l) => spec.matches(l.name))) continue;
 
         final location = InventoryLocation(
           id: const Uuid().v4(),
-          name: spec.name,
+          name: spec.name(AppStrings.currentLocaleCode),
           restaurantId: restaurantId,
           isColdStorage: spec.isColdStorage,
           minTempCelsius: spec.minTempCelsius,
@@ -755,7 +803,10 @@ class InventoryManagementProvider with ChangeNotifier {
     try {
       await _saveChanges(
         original,
-        item,
+        item.quantity == original.quantity
+            ? item
+            : item.copyWith(
+                isOutOfService86: _isOutAt(original, item.quantity)),
         restaurantId,
         log: logActivity
             ? _logEntry(
@@ -857,6 +908,11 @@ class InventoryManagementProvider with ChangeNotifier {
     }
   }
 
+  /// Si [item] queda agotado al pasar a [quantity]. Al volver a haber deja de
+  /// estarlo; lo marcado a mano con stock sigue marcado.
+  static bool _isOutAt(InventoryItem item, double quantity) =>
+      quantity <= 0 || (item.quantity > 0 && item.isOutOfService86);
+
   Future<void> _changeStock(
     InventoryItem item,
     String restaurantId,
@@ -870,7 +926,7 @@ class InventoryManagementProvider with ChangeNotifier {
       item,
       item.copyWith(
         quantity: quantity,
-        isOutOfService86: quantity <= 0 ? true : item.isOutOfService86,
+        isOutOfService86: _isOutAt(item, quantity),
         lastUpdated: Timestamp.now(),
       ),
       restaurantId,
@@ -1622,8 +1678,21 @@ class InventoryManagementProvider with ChangeNotifier {
     final sent = {
       for (final id in countedQuantities.keys) id: stockCountDraft[id],
     };
-    _isSavingStockCount = true;
+    final owner = _stockCountOwner;
+    var released = false;
+    void release() {
+      if (released) return;
+      released = true;
+      _savingStockCounts--;
+      stockCountDraft.removeWhere((id, text) => sent[id] == text);
+      keepStockCountDraft();
+      notifyListeners();
+    }
+
+    _savingStockCounts++;
     notifyListeners();
+    // Sin conexión todo queda en cola: no hace falta seguir esperando.
+    final slow = Timer(_slowAfter, release);
     try {
       final count = await _applyStockTake(
         restaurantId: restaurantId,
@@ -1631,11 +1700,25 @@ class InventoryManagementProvider with ChangeNotifier {
         userEmail: userEmail,
         userId: userId,
       );
-      stockCountDraft.removeWhere((id, text) => sent[id] == text);
+      release();
       return count;
-    } finally {
-      _isSavingStockCount = false;
+    } catch (_) {
+      if (released) {
+        // Se había dado por guardado: vuelve para poder reintentarlo.
+        if (_stockCountOwner == owner) {
+          for (final MapEntry(key: id, value: text) in sent.entries) {
+            if (text != null) stockCountDraft.putIfAbsent(id, () => text);
+          }
+          keepStockCountDraft();
+        }
+      } else {
+        released = true;
+        _savingStockCounts--;
+      }
       notifyListeners();
+      rethrow;
+    } finally {
+      slow.cancel();
     }
   }
 
@@ -1645,8 +1728,8 @@ class InventoryManagementProvider with ChangeNotifier {
     required String userEmail,
     required String? userId,
   }) async {
-    int updatedCount = 0;
     final now = Timestamp.now();
+    final saves = <Future<void>>[];
 
     for (final entry in countedQuantities.entries) {
       final item = _localItem(entry.key);
@@ -1656,10 +1739,12 @@ class InventoryManagementProvider with ChangeNotifier {
 
       final updated = item.copyWith(
         quantity: realQty,
+        isOutOfService86: _isOutAt(item, realQty),
         lastStockTakeDate: now,
         lastUpdated: now,
       );
-      await _saveChanges(
+      // Sin esperar entre uno y otro: sin conexión quedan todos en cola.
+      saves.add(_saveChanges(
         item,
         updated,
         restaurantId,
@@ -1677,11 +1762,11 @@ class InventoryManagementProvider with ChangeNotifier {
                 userEmail: userEmail,
                 userId: userId,
               ),
-      );
-      updatedCount++;
+      ));
     }
 
-    return updatedCount;
+    await Future.wait(saves);
+    return saves.length;
   }
 
   void _setLoading(bool loading) {

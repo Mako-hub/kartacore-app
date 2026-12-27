@@ -5,6 +5,7 @@ import 'package:mi_despensa_app/l10n/app_strings.dart';
 import 'package:mi_despensa_app/models/data_models.dart';
 import 'package:mi_despensa_app/models/stock_transfer.dart';
 import 'package:mi_despensa_app/services/auth_service.dart';
+import 'package:mi_despensa_app/services/invite_mailer.dart';
 import 'package:mi_despensa_app/services/firestore_service.dart';
 import 'package:mi_despensa_app/utils/currency.dart';
 import 'package:uuid/uuid.dart';
@@ -20,6 +21,11 @@ class AlreadyMemberException implements Exception {
   final String place;
 
   const AlreadyMemberException(this.place);
+}
+
+/// Quien acepta la invitación ya pertenece a otra empresa.
+class OtherCompanyException implements Exception {
+  const OtherCompanyException();
 }
 
 class AppConfigProvider with ChangeNotifier {
@@ -71,7 +77,12 @@ class AppConfigProvider with ChangeNotifier {
 
   StreamSubscription<AppUser?>? _authSubscription;
 
-  AppConfigProvider(this._authService, this._firestoreService) {
+  /// Si al volver a entrar se abre el último local usado en este equipo.
+  final bool remembersVenue;
+  String? _rememberedVenueId;
+
+  AppConfigProvider(this._authService, this._firestoreService,
+      {this.remembersVenue = false}) {
     _loadPreferredStation();
     _initAuthListener();
   }
@@ -97,6 +108,31 @@ class AppConfigProvider with ChangeNotifier {
       await prefs.setString(_areaKey, areaId);
     } catch (e) {
       debugPrint('Failed to save the last area: $e');
+    }
+  }
+
+  static String _venueKey(String uid) => 'last_venue_$uid';
+
+  Future<void> _loadRememberedVenue(String uid) async {
+    _rememberedVenueId = null;
+    if (!remembersVenue) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _rememberedVenueId = prefs.getString(_venueKey(uid));
+    } catch (e) {
+      debugPrint('Non-critical: last venue not loaded: $e');
+    }
+  }
+
+  Future<void> _rememberVenue(String venueId) async {
+    final uid = _currentUser?.uid;
+    if (!remembersVenue || uid == null) return;
+    _rememberedVenueId = venueId;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_venueKey(uid), venueId);
+    } catch (e) {
+      debugPrint('Non-critical: last venue not saved: $e');
     }
   }
 
@@ -152,6 +188,7 @@ class AppConfigProvider with ChangeNotifier {
     }
 
     try {
+      await _loadRememberedVenue(user.uid);
       _setAccess(user, await _fetchAccess(user));
     } catch (_) {
       _currentUser = user;
@@ -194,7 +231,8 @@ class AppConfigProvider with ChangeNotifier {
     }
   }
 
-  void _setAccess(AppUser user, _Access access) {
+  void _setAccess(AppUser user, _Access fetched) {
+    final access = _ofOneCompany(user, fetched);
     final byId = {for (final venue in access.venues) venue.id: venue};
     final orderedIds = [
       ...user.assignedRestaurants.where(byId.containsKey),
@@ -207,8 +245,39 @@ class AppConfigProvider with ChangeNotifier {
     _venues = List.unmodifiable([...access.venues]
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())));
     _selectedRestaurant = byId[previousId] ??
+        byId[_rememberedVenueId] ??
         (orderedIds.isEmpty ? null : byId[orderedIds.first]);
   }
+
+  /// Cada persona trabaja en una sola empresa. Si un correo quedó en varias, se
+  /// abre la del local en uso y las demás no se muestran.
+  _Access _ofOneCompany(AppUser user, _Access access) {
+    final byId = {for (final venue in access.venues) venue.id: venue};
+    final current = [
+      _selectedRestaurant?.id,
+      _rememberedVenueId,
+      ...user.assignedRestaurants,
+      ...byId.keys,
+    ].map((id) => byId[id]?.companyId).nonNulls.firstOrNull;
+    final companyId = current ?? access.companies.firstOrNull?.id;
+    if (companyId == null) return access;
+    return (
+      companies: [
+        for (final company in access.companies)
+          if (company.id == companyId) company,
+      ],
+      venues: [
+        for (final venue in access.venues)
+          if (venue.companyId == null || venue.companyId == companyId) venue,
+      ],
+      invites: access.invites,
+    );
+  }
+
+  /// Empresa a la que pertenece el usuario, como ADMIN o por su local.
+  String? get _ownCompanyId =>
+      _companies.firstOrNull?.id ??
+      _venues.map((venue) => venue.companyId).nonNulls.firstOrNull;
 
   /// Local anotado en cada empresa, para no escribirlo de nuevo.
   final Map<String, String> _companyAccess = {};
@@ -329,7 +398,9 @@ class AppConfigProvider with ChangeNotifier {
   Future<void> setSelectedRestaurant(Restaurant? restaurant) async {
     _selectedRestaurant = restaurant;
     notifyListeners();
-    if (restaurant != null) _syncAccess([restaurant]);
+    if (restaurant == null) return;
+    unawaited(_rememberVenue(restaurant.id));
+    _syncAccess([restaurant]);
   }
 
   Future<void> updateUserProfile(AppUser updatedUser) async {
@@ -377,7 +448,9 @@ class AppConfigProvider with ChangeNotifier {
   /// empieza de cero o ya es dueño de locales sin empresa.
   bool get canCreateCompany =>
       _currentUser != null &&
-      _companies.isEmpty &&
+      // Primero se contesta: con empresa propia ya no se podría aceptar.
+      _invites.isEmpty &&
+      _ownCompanyId == null &&
       (_venues.isEmpty || venuesWithoutCompany.isNotEmpty);
 
   /// Locales propios que entran a la empresa al crearla.
@@ -630,6 +703,7 @@ class AppConfigProvider with ChangeNotifier {
     );
     await _firestoreService.createRestaurant(venue);
     _selectedRestaurant = venue;
+    unawaited(_rememberVenue(venue.id));
     _setAccess(user, (
       companies: _companies,
       venues: [..._venues, venue],
@@ -696,16 +770,34 @@ class AppConfigProvider with ChangeNotifier {
     return invites;
   }
 
+  /// Manda por correo [invites], ya creadas. Devuelve false si no salió.
+  Future<bool> sendInviteEmail(List<Invite> invites) async {
+    final String? token;
+    try {
+      token = await _authService.getIdToken();
+    } catch (e) {
+      debugPrint('Invitación sin correo: $e');
+      return false;
+    }
+    return emailInvites(invites,
+        token: token, languageCode: AppStrings.currentLocaleCode);
+  }
+
   void _rejectExisting(String email, List<AppUser>? people, String? place) {
     if (people?.any((user) => user.email?.toLowerCase() == email) ?? false) {
       throw AlreadyMemberException(place ?? '');
     }
   }
 
-  /// Entra al local o a la empresa de [invite], que queda gastada.
+  /// Entra al local o a la empresa de [invite], que queda gastada. Lanza
+  /// [OtherCompanyException] si ya pertenece a otra empresa.
   Future<void> acceptInvite(Invite invite) async {
     final user = _currentUser;
     if (user == null) return;
+    final ownCompanyId = _ownCompanyId;
+    if (ownCompanyId != null && ownCompanyId != invite.companyId) {
+      throw const OtherCompanyException();
+    }
     final venueId = invite.venueId;
     final alreadyIn = isCompanyAdmin(invite.companyId) ||
         (venueId != null &&

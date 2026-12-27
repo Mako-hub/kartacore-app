@@ -83,12 +83,14 @@ class _WebOperationsEquipmentState extends State<WebOperationsEquipment> {
       for (final item in rows)
         if (_status == null || _statusOf(item) == _status) item,
     ];
-    WebSheetTile tile(EquipmentStatus? status, Color? color) => WebSheetTile(
+    WebSheetTile tile(EquipmentStatus? status, IconData icon, Color? color) =>
+        WebSheetTile(
           label: status == null
               ? context.tr('web_inv_tile_total')
               : HospitalityPresets.equipmentStatusLabel(status, lang),
           value:
               '${rows.where((item) => status == null || _statusOf(item) == status).length}',
+          icon: icon,
           color: color,
           active: _status == status,
           onTap: () => setState(() => _status = status),
@@ -96,11 +98,15 @@ class _WebOperationsEquipmentState extends State<WebOperationsEquipment> {
 
     return WebTablePage(
       tiles: [
-        tile(null, null),
-        tile(EquipmentStatus.maintenance, WebPalette.danger(context)),
-        tile(EquipmentStatus.inUse, WebPalette.warning(context)),
-        tile(EquipmentStatus.available, WebPalette.success(context)),
-        tile(EquipmentStatus.retired, WebPalette.muted(context)),
+        tile(null, Icons.kitchen_outlined, null),
+        tile(EquipmentStatus.maintenance, Icons.build_outlined,
+            WebPalette.danger(context)),
+        tile(EquipmentStatus.inUse, Icons.play_circle_outline_rounded,
+            WebPalette.warning(context)),
+        tile(EquipmentStatus.available, Icons.check_circle_outline_rounded,
+            WebPalette.success(context)),
+        tile(EquipmentStatus.retired, Icons.archive_outlined,
+            WebPalette.muted(context)),
       ],
       toolbar: [
         WebStat(

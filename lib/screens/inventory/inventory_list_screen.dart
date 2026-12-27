@@ -20,6 +20,7 @@ import 'package:mi_despensa_app/widgets/simple_scanner_screen.dart';
 import 'package:mi_despensa_app/widgets/ui_kit.dart';
 import 'package:mi_despensa_app/widgets/invite_dialogs.dart';
 import 'package:mi_despensa_app/widgets/venue_dialogs.dart';
+import 'package:mi_despensa_app/widgets/welcome_no_venue.dart';
 import 'package:mi_despensa_app/services/firestore_service.dart';
 
 enum _StockStatusFilter { all, lowStock, outOfStock, expiringSoon }
@@ -1263,6 +1264,9 @@ class _InventoryListScreenState extends State<InventoryListScreen> {
     final user = appConfig.currentUser;
     final hasRestaurants = user?.assignedRestaurants.isNotEmpty ?? false;
 
+    if (!hasRestaurants && !appConfig.canCreateRestaurant) {
+      return const WelcomeNoVenue();
+    }
     return EmptyState(
       icon: Icons.storefront_outlined,
       title: hasRestaurants
@@ -1270,9 +1274,7 @@ class _InventoryListScreenState extends State<InventoryListScreen> {
           : context.tr('no_restaurants_title'),
       message: hasRestaurants
           ? context.tr('select_restaurant_msg')
-          : appConfig.canCreateRestaurant
-              ? context.tr('first_venue_msg')
-              : context.tr('no_restaurants_msg', {'email': user?.email ?? ''}),
+          : context.tr('first_venue_msg'),
       action: hasRestaurants
           ? ElevatedButton.icon(
               icon: const Icon(Icons.storefront_outlined, size: 19),
@@ -1282,74 +1284,30 @@ class _InventoryListScreenState extends State<InventoryListScreen> {
           : Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                for (final invite in appConfig.pendingInvites) ...[
-                  ElevatedButton.icon(
-                    icon:
-                        const Icon(Icons.mark_email_unread_outlined, size: 19),
-                    label: Text(
-                        context.tr('invite_received', {'place': invite.place})),
-                    onPressed: () =>
-                        showInviteReplyDialog(context, appConfig, invite),
-                  ),
-                  const SizedBox(height: 10),
-                ],
-                if (appConfig.canCreateRestaurant) ...[
-                  ElevatedButton.icon(
-                    icon: const Icon(Icons.add_business_outlined, size: 19),
-                    label: Text(context.tr('declare_restaurant')),
-                    onPressed: _isSeedingDemo
-                        ? null
-                        : () => showCreateVenueDialog(context, appConfig),
-                  ),
-                  const SizedBox(height: 10),
-                  FilledButton.tonalIcon(
-                    icon: _isSeedingDemo
-                        ? const SizedBox(
-                            width: 17,
-                            height: 17,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.auto_awesome_outlined, size: 19),
-                    label: Text(context.tr('try_demo')),
-                    onPressed: _isSeedingDemo
-                        ? null
-                        : () => _createDemoRestaurant(appConfig),
-                  ),
-                ],
-                if (appConfig.canCreateCompany) ...[
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.refresh_rounded, size: 19),
-                    label: Text(context.tr('invite_check')),
-                    onPressed: () => _checkInvites(appConfig),
-                  ),
-                  const SizedBox(height: 10),
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.apartment_rounded, size: 19),
-                    label: Text(context.tr('company_create')),
-                    onPressed: () =>
-                        showCreateCompanyDialog(context, appConfig),
-                  ),
-                ],
+                ElevatedButton.icon(
+                  icon: const Icon(Icons.add_business_outlined, size: 19),
+                  label: Text(context.tr('declare_restaurant')),
+                  onPressed: _isSeedingDemo
+                      ? null
+                      : () => showCreateVenueDialog(context, appConfig),
+                ),
+                const SizedBox(height: 10),
+                FilledButton.tonalIcon(
+                  icon: _isSeedingDemo
+                      ? const SizedBox(
+                          width: 17,
+                          height: 17,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.auto_awesome_outlined, size: 19),
+                  label: Text(context.tr('try_demo')),
+                  onPressed: _isSeedingDemo
+                      ? null
+                      : () => _createDemoRestaurant(appConfig),
+                ),
               ],
             ),
     );
-  }
-
-  Future<void> _checkInvites(AppConfigProvider appConfig) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final lang = context.langCodeRead;
-    String? message;
-    try {
-      await appConfig.refreshAccess();
-      if (appConfig.pendingInvites.isEmpty && appConfig.venues.isEmpty) {
-        message = AppStrings.translate(lang, 'invite_none');
-      }
-    } catch (e) {
-      message = AppStrings.translate(lang, 'error_with_detail', {'error': e});
-    }
-    if (message != null) {
-      messenger.showSnackBar(SnackBar(content: Text(message)));
-    }
   }
 
   void _showRestaurantSelector(AppConfigProvider appConfig) {

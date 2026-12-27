@@ -54,7 +54,18 @@ class _WebOperationsScreenState extends State<WebOperationsScreen> {
       final inventory = context.read<InventoryManagementProvider>();
       unawaited(inventory.loadLocationsForRestaurant(widget.restaurantId));
       unawaited(inventory.loadCleaningTasks(widget.restaurantId));
+      unawaited(_resumeCount(inventory));
     });
+  }
+
+  /// Con un conteo a medio cargar se abre directo en Conteo.
+  Future<void> _resumeCount(InventoryManagementProvider inventory) async {
+    final uid = context.read<AppConfigProvider>().currentUser?.uid;
+    final pending =
+        await inventory.restoreStockCountDraft('${widget.restaurantId}/$uid');
+    if (pending && mounted && _tab == _Tab.board) {
+      setState(() => _tab = _Tab.count);
+    }
   }
 
   @override

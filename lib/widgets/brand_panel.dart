@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mi_despensa_app/l10n/app_strings.dart';
+import 'package:mi_despensa_app/widgets/karta_core_mark.dart';
 
 /// La marca sobre verde, en claro y en oscuro.
 class BrandPanel extends StatelessWidget {
@@ -18,12 +19,11 @@ class BrandPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final soft = _cream.withValues(alpha: 0.78);
-    final name = Text(
-      'KartaCore',
+    final name = KartaCoreMark(
+      onDark: true,
       style: theme.textTheme.titleLarge?.copyWith(
         fontSize: compact ? 20 : 30,
         letterSpacing: compact ? -0.4 : -0.9,
-        color: _cream,
       ),
     );
     final subtitle = Text(

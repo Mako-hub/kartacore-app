@@ -30,6 +30,7 @@ import 'package:mi_despensa_app/utils/board.dart';
 import 'package:mi_despensa_app/utils/browser_page.dart';
 import 'package:mi_despensa_app/utils/inventory_query.dart';
 import 'package:mi_despensa_app/widgets/account_dialogs.dart';
+import 'package:mi_despensa_app/widgets/karta_core_mark.dart';
 
 /// Consola administrativa unificada para navegador.
 class WebDashboardScreen extends StatefulWidget {
@@ -626,16 +627,14 @@ class _WebSidebar extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                'KartaCore',
+              KartaCoreMark(
+                onDark: true,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: webSans(
                   context,
                   fontSize: 16,
-                  fontWeight: FontWeight.w700,
                   letterSpacing: -0.3,
-                  color: Colors.white,
                   height: 1.15,
                 ),
               ),

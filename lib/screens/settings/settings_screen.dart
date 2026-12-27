@@ -6,6 +6,7 @@ import 'package:mi_despensa_app/providers/theme_provider.dart';
 import 'package:mi_despensa_app/l10n/app_strings.dart';
 import 'package:mi_despensa_app/utils/hospitality_presets.dart';
 import 'package:mi_despensa_app/widgets/account_dialogs.dart';
+import 'package:mi_despensa_app/widgets/karta_core_mark.dart';
 import 'package:mi_despensa_app/widgets/ui_kit.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -343,12 +344,10 @@ class SettingsScreen extends StatelessWidget {
           Center(
             child: Column(
               children: [
-                Text(
-                  context.tr('app_name'),
-                  style: TextStyle(
+                KartaCoreMark(
+                  kartaColor: muted,
+                  style: const TextStyle(
                     fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: muted,
                     letterSpacing: -0.2,
                   ),
                 ),

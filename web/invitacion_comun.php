@@ -120,7 +120,7 @@ function sendInvite(array $invite): bool
     $plain = "$intro\n\n$steps\n\n$link\n\n$ignore\n";
     $html = '<!doctype html><html lang="' . $invite['l'] . '"><body style="margin:0;padding:24px;background:#F6F4EF;font-family:Arial,sans-serif;color:#26211b">'
         . '<div style="max-width:480px;margin:0 auto;background:#ffffff;border-radius:8px;padding:28px">'
-        . '<p style="margin:0 0 20px;font-size:18px;font-weight:bold;color:#1B4332">KartaCore</p>'
+        . '<p style="margin:0 0 20px;font-size:18px;color:#1B4332"><span style="font-weight:500">Karta</span><span style="font-weight:700;color:#D8882A">Core</span></p>'
         . '<p style="font-size:16px;line-height:1.5">' . $safe($intro) . '</p>'
         . '<p style="font-size:15px;line-height:1.5">' . $safe($steps) . '</p>'
         . '<p style="margin:26px 0"><a href="' . $safe($link) . '" style="display:inline-block;background:#9A4C08;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:6px;font-weight:bold">' . $safe($button) . '</a></p>'

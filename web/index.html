@@ -47,13 +47,15 @@
       border: 2.5px solid #D4CFC2; border-top-color: #9A4C08;
       animation: turn 0.9s linear infinite;
     }
+    #loading .karta { font-weight: 500; }
+    #loading .core { color: #D8882A; font-weight: 700; }
     @keyframes turn { to { transform: rotate(360deg); } }
     @media (prefers-reduced-motion: reduce) {
       #loading i { animation-duration: 4s; }
     }
     @media (prefers-color-scheme: dark) {
       body { background: #080704; }
-      #loading { color: #F6E7C6; }
+      #loading { color: #F6F1E6; }
       #loading i { border-color: #3A3527; border-top-color: #FFB000; }
     }
   </style>
@@ -61,7 +63,7 @@
 <body>
   <div id="loading" role="status">
     <img src="icons/Icon-192-2.png" alt="">
-    <span>KartaCore</span>
+    <span><span class="karta">Karta</span><span class="core">Core</span></span>
     <i></i>
   </div>
   <script>

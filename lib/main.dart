@@ -41,6 +41,7 @@ import 'package:mi_despensa_app/l10n/app_strings.dart';
 import 'package:mi_despensa_app/theme/app_theme.dart';
 import 'package:mi_despensa_app/theme/web_theme.dart';
 import 'package:mi_despensa_app/widgets/brand_panel.dart';
+import 'package:mi_despensa_app/widgets/karta_core_mark.dart';
 import 'firebase_options.dart';
 
 void main() async {
@@ -203,8 +204,7 @@ class SplashScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 22),
-            Text(
-              context.tr('app_name'),
+            KartaCoreMark(
               style: theme.textTheme.titleLarge?.copyWith(fontSize: 26),
             ),
             const SizedBox(height: 6),

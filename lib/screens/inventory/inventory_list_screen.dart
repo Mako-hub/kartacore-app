@@ -16,6 +16,7 @@ import 'package:mi_despensa_app/theme/app_theme.dart';
 import 'package:mi_despensa_app/utils/hospitality_presets.dart';
 import 'package:mi_despensa_app/widgets/area_actions.dart';
 import 'package:mi_despensa_app/widgets/inventory_item_card.dart';
+import 'package:mi_despensa_app/widgets/karta_core_mark.dart';
 import 'package:mi_despensa_app/widgets/simple_scanner_screen.dart';
 import 'package:mi_despensa_app/widgets/ui_kit.dart';
 import 'package:mi_despensa_app/widgets/invite_dialogs.dart';
@@ -704,11 +705,9 @@ class _InventoryListScreenState extends State<InventoryListScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  context.tr('app_name'),
-                  style: const TextStyle(
+                const KartaCoreMark(
+                  style: TextStyle(
                     fontSize: 20,
-                    fontWeight: FontWeight.bold,
                     letterSpacing: -0.4,
                   ),
                 ),

@@ -143,19 +143,12 @@ class BrandPanel extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.end,
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const _BrandIcon(size: 44),
-                          const SizedBox(width: 12),
-                          KartaCoreMark(
-                            onDark: true,
-                            style: theme.textTheme.titleLarge?.copyWith(
-                              fontSize: 21,
-                              letterSpacing: -0.5,
-                            ),
-                          ),
-                        ],
+                      KartaCoreMark(
+                        onDark: true,
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontSize: 30,
+                          letterSpacing: -0.8,
+                        ),
                       ),
                       Column(
                         mainAxisSize: MainAxisSize.min,

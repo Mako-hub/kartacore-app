@@ -3,6 +3,10 @@ const Map<String, String> stringsFr = {
   'app_name': 'KartaCore',
   'app_subtitle':
       'Gestion des stocks et des opérations pour restaurants et hôtels',
+  'auth_tagline': 'Votre inventaire,\ntoujours en ordre.',
+  'auth_first_time': 'Première fois ici ?',
+  'email_hint': 'nom@entreprise.fr',
+  'password_hint': 'Votre mot de passe',
   'splash_subtitle': 'Gestion intelligente des stocks',
   'cancel': 'Annuler',
   'save': 'Enregistrer',

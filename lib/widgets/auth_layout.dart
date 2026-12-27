@@ -4,6 +4,7 @@ import 'package:mi_despensa_app/l10n/app_strings.dart';
 import 'package:mi_despensa_app/theme/web_theme.dart';
 import 'package:mi_despensa_app/widgets/brand_panel.dart';
 import 'package:mi_despensa_app/widgets/cloche_reveal.dart';
+import 'package:mi_despensa_app/widgets/karta_core_mark.dart';
 import 'package:mi_despensa_app/widgets/language_menu.dart';
 
 /// Botones a todo el ancho de las pantallas de acceso.
@@ -19,7 +20,36 @@ class AuthLayout extends StatelessWidget {
   /// Desde este ancho la marca va al costado del contenido.
   static const _wideMinWidth = 780.0;
 
+  /// Desde este ancho la web usa la pantalla dividida a toda altura.
+  static const splitMinWidth = 900.0;
+
   static final _darkTheme = WebThemeData.dark();
+  static final _splitTheme = _buildSplitTheme();
+
+  static ThemeData _buildSplitTheme() {
+    OutlineInputBorder line(Color color, [double width = 1]) =>
+        OutlineInputBorder(
+          borderRadius: BorderRadius.circular(11),
+          borderSide: BorderSide(color: color, width: width),
+        );
+    final base = _darkTheme;
+    final error = base.colorScheme.error;
+    return base.copyWith(
+      inputDecorationTheme: base.inputDecorationTheme.copyWith(
+        fillColor: const Color(0xFF13110B),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 18.5),
+        hintStyle: const TextStyle(fontSize: 14, color: Color(0xFF756B57)),
+        prefixIconColor: const Color(0xFF9C8F73),
+        suffixIconColor: const Color(0xFF9C8F73),
+        border: line(const Color(0xFF2E2819)),
+        enabledBorder: line(const Color(0xFF2E2819)),
+        focusedBorder: line(KartaCoreMark.orange, 1.2),
+        errorBorder: line(error),
+        focusedErrorBorder: line(error, 1.2),
+      ),
+    );
+  }
 
   final String title;
   final String subtitle;
@@ -27,6 +57,10 @@ class AuthLayout extends StatelessWidget {
   /// Aviso de error arriba del contenido.
   final String? error;
   final List<Widget> children;
+
+  /// Contenido propio de la pantalla dividida. Sin esto, la pantalla usa la
+  /// tarjeta de siempre.
+  final List<Widget>? splitChildren;
 
   /// Si la tarjeta entra tapada por una campana que se levanta.
   final bool entrance;
@@ -38,6 +72,7 @@ class AuthLayout extends StatelessWidget {
     required this.subtitle,
     this.error,
     required this.children,
+    this.splitChildren,
     this.entrance = false,
     this.dark = kIsWeb,
   });
@@ -70,6 +105,11 @@ class AuthLayout extends StatelessWidget {
           child: LayoutBuilder(
             builder: (context, constraints) {
               final wide = constraints.maxWidth >= _wideMinWidth;
+              if (dark &&
+                  splitChildren != null &&
+                  constraints.maxWidth >= splitMinWidth) {
+                return _buildSplit(context, constraints);
+              }
               return SingleChildScrollView(
                 child: ConstrainedBox(
                   constraints: BoxConstraints(minHeight: constraints.maxHeight),
@@ -108,6 +148,83 @@ class AuthLayout extends StatelessWidget {
         ),
       );
 
+  Widget _buildSplit(BuildContext context, BoxConstraints constraints) {
+    final leftWidth = constraints.maxWidth * 0.47;
+    final tightForm = constraints.maxWidth * 0.53 < 560;
+    return Theme(
+      data: _splitTheme,
+      child: Builder(
+        builder: (context) {
+          final panel = ColoredBox(
+            color: WebColors.bg(dark: true),
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                gradient: RadialGradient(
+                  center: Alignment(0.56, 0.04),
+                  radius: 0.95,
+                  colors: [Color(0x14D8882A), Colors.transparent],
+                  stops: [0, 0.7],
+                ),
+              ),
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: SingleChildScrollView(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: tightForm ? 28 : 48,
+                        vertical: 60,
+                      ),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: (constraints.maxHeight - 120)
+                              .clamp(0.0, 100000.0)
+                              .toDouble(),
+                        ),
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 388),
+                            child: _buildContent(context, split: true),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const Positioned(
+                    top: 22,
+                    right: 26,
+                    child: LanguageMenu(subtle: true),
+                  ),
+                ],
+              ),
+            ),
+          );
+          return SizedBox(
+            height: constraints.maxHeight,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  width: leftWidth,
+                  child: const BrandPanel(hero: true),
+                ),
+                Expanded(
+                  child: AuthLayoutScope(
+                    split: true,
+                    child: ClocheReveal(
+                      enabled: entrance,
+                      viewHeight: constraints.maxHeight,
+                      child: panel,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Widget _buildCard(BuildContext context, {required bool wide}) {
     final content = Padding(
       padding: wide
@@ -135,7 +252,7 @@ class AuthLayout extends StatelessWidget {
     );
   }
 
-  Widget _buildContent(BuildContext context) {
+  Widget _buildContent(BuildContext context, {bool split = false}) {
     final theme = Theme.of(context);
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
@@ -143,26 +260,49 @@ class AuthLayout extends StatelessWidget {
       children: [
         Text(
           title,
-          style: theme.textTheme.titleLarge
-              ?.copyWith(fontSize: 22, letterSpacing: -0.5),
+          style: theme.textTheme.titleLarge?.copyWith(
+            fontSize: split ? 31 : 22,
+            letterSpacing: split ? -0.8 : -0.5,
+            height: split ? 1.12 : null,
+          ),
         ),
-        const SizedBox(height: 4),
+        SizedBox(height: split ? 9 : 4),
         Text(
           subtitle,
           style: theme.textTheme.bodyMedium?.copyWith(
-            fontSize: 13,
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
+            fontSize: split ? 14 : 13,
+            color: theme.colorScheme.onSurface
+                .withValues(alpha: split ? 0.62 : 0.65),
           ),
         ),
-        const SizedBox(height: 22),
+        SizedBox(height: split ? 32 : 22),
         if (error case final error?) ...[
           _ErrorBox(error),
           const SizedBox(height: 16),
         ],
-        ...children,
+        ...(split ? (splitChildren ?? children) : children),
       ],
     );
   }
+}
+
+/// Marca si la pantalla de acceso está en modo dividido (web ancha).
+class AuthLayoutScope extends InheritedWidget {
+  final bool split;
+
+  const AuthLayoutScope({
+    super.key,
+    required this.split,
+    required super.child,
+  });
+
+  static bool splitOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<AuthLayoutScope>()?.split ??
+      false;
+
+  @override
+  bool updateShouldNotify(AuthLayoutScope oldWidget) =>
+      split != oldWidget.split;
 }
 
 /// Contraseña con el botón para verla.
@@ -172,6 +312,13 @@ class PasswordField extends StatefulWidget {
   final IconData icon;
   final String? Function(String? value) validator;
   final Iterable<String> autofillHints;
+
+  /// Sin etiqueta ni ícono adentro: la etiqueta va arriba, en la pantalla
+  /// dividida.
+  final bool outsideLabel;
+
+  /// Texto de ayuda dentro del campo vacío (solo en la pantalla dividida).
+  final String? hintText;
 
   /// Al apretar Enter; sin esto, pasa al campo siguiente.
   final VoidCallback? onSubmitted;
@@ -183,6 +330,8 @@ class PasswordField extends StatefulWidget {
     this.icon = Icons.lock_outline,
     required this.validator,
     this.autofillHints = const [AutofillHints.password],
+    this.outsideLabel = false,
+    this.hintText,
     this.onSubmitted,
   });
 
@@ -197,8 +346,9 @@ class _PasswordFieldState extends State<PasswordField> {
   Widget build(BuildContext context) => TextFormField(
         controller: widget.controller,
         decoration: InputDecoration(
-          labelText: widget.label,
-          prefixIcon: Icon(widget.icon, size: 20),
+          labelText: widget.outsideLabel ? null : widget.label,
+          hintText: widget.outsideLabel ? widget.hintText : null,
+          prefixIcon: widget.outsideLabel ? null : Icon(widget.icon, size: 20),
           suffixIcon: IconButton(
             icon: Icon(
               _obscure
@@ -236,17 +386,44 @@ class AuthPrimaryButton extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => ElevatedButton(
+  Widget build(BuildContext context) {
+    final split = AuthLayoutScope.splitOf(context);
+    final child = busy
+        ? SizedBox(
+            height: 20,
+            width: 20,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: split ? const Color(0xFF16281F) : null,
+            ),
+          )
+        : Text(label);
+    if (!split) {
+      return ElevatedButton(
         style: authButtonStyle,
         onPressed: busy ? null : onPressed,
-        child: busy
-            ? const SizedBox(
-                height: 20,
-                width: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : Text(label),
+        child: child,
       );
+    }
+    return ElevatedButton(
+      style: ElevatedButton.styleFrom(
+        backgroundColor: KartaCoreMark.paleWhite,
+        foregroundColor: const Color(0xFF16281F),
+        disabledBackgroundColor: const Color(0xFF2E2819),
+        disabledForegroundColor: const Color(0xFF9C8F73),
+        elevation: 0,
+        minimumSize: const Size.fromHeight(50),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+        textStyle: const TextStyle(
+          fontSize: 14.5,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.1,
+        ),
+      ),
+      onPressed: busy ? null : onPressed,
+      child: child,
+    );
+  }
 }
 
 /// La línea con "o" entre el botón principal y el otro camino.

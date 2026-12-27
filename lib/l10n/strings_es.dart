@@ -2,6 +2,10 @@ const Map<String, String> stringsEs = {
   // Generales / Comunes
   'app_name': 'KartaCore',
   'app_subtitle': 'Gestión de inventario para restaurantes y hoteles',
+  'auth_tagline': 'Tu inventario,\nsiempre en orden.',
+  'auth_first_time': '¿Primera vez aquí?',
+  'email_hint': 'nombre@empresa.com',
+  'password_hint': 'Tu contraseña',
   'splash_subtitle': 'Gestión inteligente de inventario',
   'cancel': 'Cancelar',
   'save': 'Guardar',

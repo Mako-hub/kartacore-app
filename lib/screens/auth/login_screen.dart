@@ -91,21 +91,56 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  static const _splitLink = Color(0xFFE6A04D);
+  static const _splitInk = Color(0xFFF6E7C6);
+
+  static final _splitLinkStyle = TextButton.styleFrom(
+    foregroundColor: _splitLink,
+    minimumSize: const Size(0, 32),
+    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    textStyle: const TextStyle(
+      fontSize: 12.5,
+      fontWeight: FontWeight.w600,
+      letterSpacing: 0,
+    ),
+  );
+
+  static const _splitLabelStyle = TextStyle(
+    fontSize: 12.5,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0.05,
+    color: _splitInk,
+  );
+
+  void _openRegister() {
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(builder: (_) => const RegisterScreen()),
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => Form(
-        key: _formKey,
-        child: AutofillGroup(
-          child: AuthLayout(
-            entrance: true,
-            title: context.tr('login_title'),
-            subtitle: context.tr('login_subtitle'),
-            error: _error,
-            children: [
-              TextFormField(
+  Widget build(BuildContext context) {
+    final emailLabel = context.tr('email');
+    final passwordLabel = context.tr('password');
+    return Form(
+      key: _formKey,
+      child: AutofillGroup(
+        child: AuthLayout(
+          entrance: true,
+          title: context.tr('login_title'),
+          subtitle: context.tr('login_subtitle'),
+          error: _error,
+          splitChildren: [
+            Text(emailLabel, style: _splitLabelStyle),
+            const SizedBox(height: 7),
+            Semantics(
+              label: emailLabel,
+              child: TextFormField(
                 controller: _emailController,
                 decoration: InputDecoration(
-                  labelText: context.tr('email'),
-                  prefixIcon: const Icon(Icons.alternate_email, size: 20),
+                  hintText: context.tr('email_hint'),
                 ),
                 keyboardType: TextInputType.emailAddress,
                 textInputAction: TextInputAction.next,
@@ -115,48 +150,110 @@ class _LoginScreenState extends State<LoginScreen> {
                   lang: context.langCodeRead,
                 ),
               ),
-              const SizedBox(height: 14),
-              PasswordField(
+            ),
+            const SizedBox(height: 18),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(passwordLabel, style: _splitLabelStyle),
+                TextButton(
+                  style: _splitLinkStyle,
+                  onPressed: _isLoading ? null : _resetPassword,
+                  child: Text(context.tr('forgot_password')),
+                ),
+              ],
+            ),
+            const SizedBox(height: 7),
+            Semantics(
+              label: passwordLabel,
+              child: PasswordField(
                 controller: _passwordController,
-                label: context.tr('password'),
+                label: passwordLabel,
+                outsideLabel: true,
+                hintText: context.tr('password_hint'),
                 onSubmitted: _signIn,
                 validator: (v) => FormValidators.validatePassword(
                   v,
                   lang: context.langCodeRead,
                 ),
               ),
-              const SizedBox(height: 4),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
+            ),
+            const SizedBox(height: 28),
+            AuthPrimaryButton(
+              label: context.tr('sign_in'),
+              busy: _isLoading,
+              onPressed: _signIn,
+            ),
+            const SizedBox(height: 22),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  context.tr('auth_first_time'),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: Color(0x94F6E7C6),
                   ),
-                  onPressed: _isLoading ? null : _resetPassword,
-                  child: Text(context.tr('forgot_password')),
                 ),
+                TextButton(
+                  style: _splitLinkStyle,
+                  onPressed: _isLoading ? null : _openRegister,
+                  child: Text(context.tr('create_account')),
+                ),
+              ],
+            ),
+          ],
+          children: [
+            TextFormField(
+              controller: _emailController,
+              decoration: InputDecoration(
+                labelText: emailLabel,
+                prefixIcon: const Icon(Icons.alternate_email, size: 20),
               ),
-              const SizedBox(height: 10),
-              AuthPrimaryButton(
-                label: context.tr('sign_in'),
-                busy: _isLoading,
-                onPressed: _signIn,
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.next,
+              autofillHints: const [AutofillHints.email],
+              validator: (v) => FormValidators.validateEmail(
+                v,
+                lang: context.langCodeRead,
               ),
-              const AuthSeparator(),
-              OutlinedButton(
-                style: authButtonStyle,
-                onPressed: _isLoading
-                    ? null
-                    : () => Navigator.push(
-                          context,
-                          MaterialPageRoute<void>(
-                            builder: (_) => const RegisterScreen(),
-                          ),
-                        ),
-                child: Text(context.tr('create_account')),
+            ),
+            const SizedBox(height: 14),
+            PasswordField(
+              controller: _passwordController,
+              label: passwordLabel,
+              onSubmitted: _signIn,
+              validator: (v) => FormValidators.validatePassword(
+                v,
+                lang: context.langCodeRead,
               ),
-            ],
-          ),
+            ),
+            const SizedBox(height: 4),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                ),
+                onPressed: _isLoading ? null : _resetPassword,
+                child: Text(context.tr('forgot_password')),
+              ),
+            ),
+            const SizedBox(height: 10),
+            AuthPrimaryButton(
+              label: context.tr('sign_in'),
+              busy: _isLoading,
+              onPressed: _signIn,
+            ),
+            const AuthSeparator(),
+            OutlinedButton(
+              style: authButtonStyle,
+              onPressed: _isLoading ? null : _openRegister,
+              child: Text(context.tr('create_account')),
+            ),
+          ],
         ),
-      );
+      ),
+    );
+  }
 }

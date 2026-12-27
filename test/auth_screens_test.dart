@@ -265,6 +265,79 @@ void main() {
     expect(inside.brightness, Brightness.dark);
   });
 
+  group('pantalla dividida web', () {
+    testWidgets('en oscuro ancho va dividida, sin tarjeta y con el panel',
+        (tester) async {
+      await pumpScreen(
+        tester,
+        const AuthLayout(
+          dark: true,
+          title: 'T',
+          subtitle: 'S',
+          splitChildren: [Text('contenido dividido')],
+          children: [Text('contenido tarjeta')],
+        ),
+        size: const Size(1366, 768),
+      );
+      expect(find.text('contenido dividido'), findsOneWidget);
+      expect(find.text('contenido tarjeta'), findsNothing);
+      expect(find.byType(Card), findsNothing);
+      final panel = tester.widget<BrandPanel>(find.byType(BrandPanel));
+      expect(panel.hero, isTrue);
+      expect(panel.compact, isFalse);
+      expect(
+        tester.widget<LanguageMenu>(find.byType(LanguageMenu)).subtle,
+        isTrue,
+      );
+      final inside = Theme.of(tester.element(find.text('contenido dividido')));
+      expect(inside.brightness, Brightness.dark);
+    });
+
+    testWidgets('en oscuro angosto vuelve a la tarjeta', (tester) async {
+      await pumpScreen(
+        tester,
+        const AuthLayout(
+          dark: true,
+          title: 'T',
+          subtitle: 'S',
+          splitChildren: [Text('contenido dividido')],
+          children: [Text('contenido tarjeta')],
+        ),
+        size: const Size(800, 600),
+      );
+      expect(find.byType(Card), findsOneWidget);
+      expect(find.text('contenido tarjeta'), findsOneWidget);
+      expect(find.text('contenido dividido'), findsNothing);
+      expect(tester.widget<BrandPanel>(find.byType(BrandPanel)).hero, isFalse);
+    });
+
+    testWidgets('entra en todos los idiomas y tamaños sin desbordar',
+        (tester) async {
+      for (final lang in AppStrings.supportedCodes) {
+        for (final size in const [
+          Size(1366, 768),
+          Size(900, 600),
+          Size(800, 600),
+          Size(360, 640),
+        ]) {
+          await pumpScreen(
+            tester,
+            const AuthLayout(
+              dark: true,
+              title: 'Título',
+              subtitle: 'Subtítulo',
+              splitChildren: [Text('Contenido')],
+              children: [Text('Contenido')],
+            ),
+            size: size,
+            lang: lang,
+          );
+          expect(tester.takeException(), isNull, reason: '$lang $size');
+        }
+      }
+    });
+  });
+
   testWidgets('entran en todos los idiomas y tamaños', (tester) async {
     for (final screen in const [RegisterScreen(), EmailVerificationScreen()]) {
       for (final lang in AppStrings.supportedCodes) {

@@ -5,13 +5,17 @@ import 'package:provider/provider.dart';
 
 /// Idioma actual y lista para cambiarlo.
 class LanguageMenu extends StatelessWidget {
-  const LanguageMenu({super.key});
+  /// Pastilla discreta y oscura para la pantalla de acceso dividida.
+  final bool subtle;
+
+  const LanguageMenu({super.key, this.subtle = false});
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final locale = context.watch<LocaleProvider>();
     final current = locale.languageCode;
+    const subtleInk = Color(0xFFA99B7C);
     return MenuAnchor(
       alignmentOffset: const Offset(0, 6),
       menuChildren: [
@@ -30,11 +34,25 @@ class LanguageMenu extends StatelessWidget {
       builder: (context, menu, _) => Tooltip(
         message: context.tr('language'),
         child: TextButton.icon(
-          style: TextButton.styleFrom(
-            foregroundColor: colors.onSurface,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
+          style: subtle
+              ? TextButton.styleFrom(
+                  foregroundColor: subtleInk,
+                  backgroundColor: const Color(0xB311100B),
+                  side: const BorderSide(color: Color(0x1AF6EFE2)),
+                  shape: const StadiumBorder(),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  minimumSize: const Size(0, 36),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                )
+              : TextButton.styleFrom(
+                  foregroundColor: colors.onSurface,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                ),
+          icon: Icon(
+            Icons.language_rounded,
+            size: 17,
+            color: subtle ? subtleInk : colors.primary,
           ),
-          icon: Icon(Icons.language_rounded, size: 17, color: colors.primary),
           label: Row(
             mainAxisSize: MainAxisSize.min,
             children: [

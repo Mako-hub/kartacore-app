@@ -2,6 +2,10 @@ const Map<String, String> stringsDe = {
   // Allgemein
   'app_name': 'KartaCore',
   'app_subtitle': 'Kücheninventar- & Betriebs-OS für Gastronomie und Hotels',
+  'auth_tagline': 'Dein Inventar,\nimmer in Ordnung.',
+  'auth_first_time': 'Zum ersten Mal hier?',
+  'email_hint': 'name@firma.de',
+  'password_hint': 'Dein Passwort',
   'splash_subtitle': 'Intelligente Bestandsverwaltung',
   'cancel': 'Abbrechen',
   'save': 'Speichern',

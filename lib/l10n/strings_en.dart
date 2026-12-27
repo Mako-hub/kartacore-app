@@ -2,6 +2,10 @@ const Map<String, String> stringsEn = {
   // General / Common
   'app_name': 'KartaCore',
   'app_subtitle': 'Kitchen inventory & operations OS for hospitality',
+  'auth_tagline': 'Your inventory,\nalways in order.',
+  'auth_first_time': 'First time here?',
+  'email_hint': 'name@company.com',
+  'password_hint': 'Your password',
   'splash_subtitle': 'Smart inventory management',
   'cancel': 'Cancel',
   'save': 'Save',

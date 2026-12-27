@@ -214,6 +214,9 @@ void main() {
       expect(tester.getRect(cloche).bottom,
           greaterThan(tester.getRect(find.byType(Card)).bottom));
       await tester.pump(const Duration(milliseconds: 840));
+      expect(tester.getRect(cloche).bottom,
+          greaterThan(tester.getRect(find.byType(Card)).bottom));
+      await tester.pump(const Duration(milliseconds: 1000));
       expect(tester.getRect(cloche).bottom, lessThan(40));
       await tester.pumpAndSettle();
       expect(cloche, findsNothing);

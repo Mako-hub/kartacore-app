@@ -26,6 +26,11 @@ class _ClocheRevealState extends State<ClocheReveal>
   static const _easeOut = Cubic(0.16, 1, 0.3, 1);
   static const _easeLift = Cubic(0.6, 0, 0.3, 1);
 
+  /// Duración de la animación original y pausa extra con la tapa puesta.
+  static const _animMs = 1250.0;
+  static const _holdMs = 1000.0;
+  static const _holdAtMs = 425.0; // 0.34 de _animMs
+
   /// Cuánto sobresale la campana de lo que tapa.
   static const _overTop = 146.0;
   static const _overSides = 84.0;
@@ -33,7 +38,7 @@ class _ClocheRevealState extends State<ClocheReveal>
 
   late final _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1250),
+    duration: const Duration(milliseconds: 2250),
   );
   bool _started = false;
 
@@ -58,9 +63,17 @@ class _ClocheRevealState extends State<ClocheReveal>
     super.dispose();
   }
 
+  /// Recorrido de 0 a 1 con un segundo de pausa antes de levantar la tapa.
+  double get _progress {
+    final ms = _controller.value * (_animMs + _holdMs);
+    if (ms <= _holdAtMs) return ms / _animMs;
+    if (ms <= _holdAtMs + _holdMs) return _holdAtMs / _animMs;
+    return (ms - _holdMs) / _animMs;
+  }
+
   /// Avance entre [from] y [to] del recorrido completo.
   double _step(double from, double to, [Curve curve = _easeOut]) =>
-      Interval(from, to, curve: curve).transform(_controller.value);
+      Interval(from, to, curve: curve).transform(_progress);
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(

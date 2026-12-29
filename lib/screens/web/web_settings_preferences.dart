@@ -24,10 +24,7 @@ class WebSettingsPreferences extends StatelessWidget {
     final theme = context.watch<ThemeProvider>();
     final lang = context.langCode;
     final user = config.currentUser;
-    final restaurant = config.selectedRestaurant;
-    final role = restaurant == null
-        ? user?.role
-        : config.roleForRestaurant(restaurant.id);
+    final role = config.currentRole;
     final name = user?.name?.trim() ?? '';
 
     return SingleChildScrollView(

@@ -1,4 +1,8 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:mi_despensa_app/models/data_models.dart';
@@ -13,12 +17,14 @@ import 'package:mi_despensa_app/screens/settings/suppliers_screen.dart';
 import 'package:mi_despensa_app/screens/web/web_dashboard_screen.dart';
 import 'package:mi_despensa_app/screens/web/web_inventory_screen.dart';
 import 'package:mi_despensa_app/screens/web/web_settings_form.dart';
+import 'package:mi_despensa_app/screens/web/web_settings_import.dart';
 import 'package:mi_despensa_app/screens/web/web_settings_screen.dart';
 import 'package:mi_despensa_app/screens/web/web_ui.dart';
 import 'package:mi_despensa_app/services/auth_service.dart';
 import 'package:mi_despensa_app/services/firebase_reporting_service.dart';
 import 'package:mi_despensa_app/services/firestore_service.dart';
 import 'package:mi_despensa_app/services/sharing_service.dart';
+import 'package:mi_despensa_app/utils/browser_files.dart';
 import 'package:mi_despensa_app/utils/catalog_rules.dart';
 import 'package:mi_despensa_app/utils/inventory_query.dart';
 import 'package:mi_despensa_app/utils/item_group.dart';
@@ -44,6 +50,33 @@ InventoryItem product(
       'supplierId': supplier,
       'subLocation': 'Estante 2',
     }, name);
+
+class FakeBrowserFiles extends BrowserFiles {
+  BrowserFile? next;
+  Uint8List? downloaded;
+  void Function(bool over)? onHover;
+  void Function(BrowserFile file)? onDrop;
+
+  @override
+  void pick({
+    required String accept,
+    required void Function(BrowserFile file) onFile,
+  }) =>
+      onFile(next!);
+
+  @override
+  void Function() listenDrops({
+    required void Function(bool over) onHover,
+    required void Function(BrowserFile file) onFile,
+  }) {
+    this.onHover = onHover;
+    onDrop = onFile;
+    return () => onDrop = null;
+  }
+
+  @override
+  void download(String name, Uint8List bytes) => downloaded = bytes;
+}
 
 void main() {
   late FakeFirestoreService firestore;
@@ -104,6 +137,7 @@ void main() {
     double width = 1300,
     bool withVenue = true,
     bool settle = true,
+    bool inCompany = false,
   }) async {
     tester.view.physicalSize = Size(width, 900);
     tester.view.devicePixelRatio = 1;
@@ -129,13 +163,13 @@ void main() {
         name: 'R1',
         address: 'Calle 1',
         phoneNumber: '555',
-        ownerId: role == UserRole.owner ? 'u' : 'otro',
+        companyId: inCompany ? 'c1' : null,
+        ownerId: inCompany ? '' : (role == UserRole.owner ? 'u' : 'otro'),
         assignedUsers: ['u', 'v'],
         userRoles: {
           'u': role.toString(),
           'v': UserRole.viewer.toString(),
         },
-        joinCode: 'AAAA1111',
       );
     }
     final auth = FakeAuthService();
@@ -175,9 +209,10 @@ void main() {
     UserRole role = UserRole.owner,
     double width = 1300,
     bool withVenue = true,
+    bool inCompany = false,
   }) async {
     await pumpHome(tester, WebSettingsScreen(form: WebFormController()),
-        role: role, width: width, withVenue: withVenue);
+        role: role, width: width, withVenue: withVenue, inCompany: inCompany);
     if (tab != null) {
       await tester.tap(find.text(tab).first);
       await tester.pumpAndSettle();
@@ -243,8 +278,8 @@ void main() {
       (UserRole.owner, ['Ubicaciones', 'Personal', 'Local', 'Importar'], []),
       (
         UserRole.restaurantManager,
-        ['Ubicaciones', 'Proveedores', 'Importar'],
-        ['Personal', 'Local'],
+        ['Ubicaciones', 'Proveedores', 'Personal', 'Importar'],
+        ['Local'],
       ),
       (UserRole.employee, [], ['Ubicaciones', 'Importar', 'Personal']),
     ]) {
@@ -473,6 +508,262 @@ void main() {
       expect(find.text('Martes'), findsNothing);
     });
 
+    testWidgets('abren el menú de usuario, la campanita y el idioma',
+        (tester) async {
+      await pumpHome(tester, const WebDashboardScreen(),
+          settle: false, width: 832);
+      for (final (button, option) in [
+        (find.byTooltip('Ana'), 'Salir'),
+        (find.byIcon(Icons.notifications_outlined), 'Notificaciones'),
+        (find.text('ES'), 'English'),
+      ]) {
+        await tester.tap(button);
+        await pumpConsole(tester);
+        expect(tester.takeException(), isNull, reason: option);
+        expect(find.textContaining(option), findsWidgets);
+        await tester.tapAt(const Offset(5, 500));
+        await pumpConsole(tester);
+      }
+    });
+
+    testWidgets('el buscador muestra la tecla de cada computadora',
+        (tester) async {
+      await pumpHome(tester, const WebDashboardScreen(), settle: false);
+      final isMac = debugDefaultTargetPlatformOverride == TargetPlatform.macOS;
+      expect(find.text('⌘K'), isMac ? findsOneWidget : findsNothing);
+      expect(find.text('Ctrl+K'), isMac ? findsNothing : findsOneWidget);
+    },
+        variant: const TargetPlatformVariant({
+          TargetPlatform.windows,
+          TargetPlatform.linux,
+          TargetPlatform.macOS,
+        }));
+
+    group('cambio de local', () {
+      Future<void> press(WidgetTester tester, Finder finder) async {
+        await tester.tap(finder);
+        await pumpConsole(tester);
+      }
+
+      Future<void> pumpTwoVenues(WidgetTester tester) async {
+        firestore.restaurants['r2'] = Restaurant(
+          id: 'r2',
+          name: 'Hotel Sur',
+          address: 'Calle 2',
+          ownerId: 'u',
+          assignedUsers: ['u'],
+          userRoles: {'u': UserRole.owner.toString()},
+        );
+        firestore.inventory['r2'] = {'Arroz': product('Arroz')};
+        await pumpHome(tester, const WebDashboardScreen(), settle: false);
+      }
+
+      final venueMenu = find.byTooltip('Cambiar local');
+
+      testWidgets('muestra el inventario del local elegido', (tester) async {
+        await pumpTwoVenues(tester);
+        await press(tester, find.byIcon(Icons.view_list_outlined).first);
+        expect(find.text('Lomo'), findsWidgets);
+
+        await press(tester, venueMenu);
+        await press(tester, find.text('Hotel Sur'));
+
+        expect(tester.takeException(), isNull);
+        expect(config.selectedRestaurant?.id, 'r2');
+        expect(find.text('Arroz'), findsWidgets);
+        expect(find.text('Lomo'), findsNothing);
+      });
+
+      testWidgets('el menú de usuario dice el rol en el local abierto',
+          (tester) async {
+        await pumpTwoVenues(tester);
+        await press(tester, find.byTooltip('Ana'));
+        expect(find.textContaining('Propietario · '), findsOneWidget);
+        await tester.tapAt(const Offset(5, 500));
+        await pumpConsole(tester);
+
+        await press(tester, venueMenu);
+        await press(tester, find.text('Hotel Sur'));
+        await press(tester, find.byTooltip('Ana'));
+        expect(find.text('Propietario · Hotel Sur'), findsOneWidget);
+      });
+
+      testWidgets('pregunta si hay un conteo sin guardar', (tester) async {
+        await pumpTwoVenues(tester);
+        inventory.stockCountDraft['Lomo'] = '3';
+
+        await press(tester, venueMenu);
+        await press(tester, find.text('Hotel Sur'));
+        await press(tester, inDialog('Cancelar'));
+        expect(config.selectedRestaurant?.id, 'r1');
+        expect(inventory.stockCountDraft, {'Lomo': '3'});
+
+        await press(tester, venueMenu);
+        await press(tester, find.text('Hotel Sur'));
+        await press(tester,
+            find.descendant(of: dialog, matching: find.byType(ElevatedButton)));
+        expect(config.selectedRestaurant?.id, 'r2');
+      });
+
+      testWidgets('solo un ADMIN crea locales', (tester) async {
+        await pumpTwoVenues(tester);
+        await press(tester, venueMenu);
+        expect(find.text('Declarar nuevo local'), findsNothing);
+        // Es dueña de locales sin empresa: puede crearla.
+        expect(find.text('Crear mi empresa'), findsOneWidget);
+        await press(tester, venueMenu);
+
+        // Lo nombraron ADMIN desde otro equipo: aparece al abrir el menú.
+        firestore.companies['c1'] =
+            Company(id: 'c1', name: 'Grupo', admins: [config.currentUser!]);
+        await press(tester, venueMenu);
+        await press(tester, find.text('Declarar nuevo local'));
+        final boxes =
+            find.descendant(of: dialog, matching: find.byType(TextField));
+        await tester.enterText(boxes.at(0), 'Bar');
+        await tester.enterText(boxes.at(1), 'Bahnhofstrasse 10');
+        await press(tester, inDialog('Crear'));
+        expect(inDialog('Falta completar: Código postal, Ciudad, País.'),
+            findsOneWidget);
+        await tester.enterText(boxes.at(2), '8001');
+        await tester.enterText(boxes.at(3), 'Zúrich');
+        await tester.enterText(boxes.at(4), 'Suiza');
+        await tester.enterText(boxes.at(5), 'no tiene');
+        await press(tester, inDialog('Crear'));
+        expect(
+            inDialog('Ingresa un número de teléfono válido'), findsOneWidget);
+        await tester.enterText(boxes.at(5), '+41 44 555 01 23');
+        await press(tester, inDialog('Crear'));
+        expect(tester.takeException(), isNull);
+        expect(config.selectedRestaurant?.name, 'Bar');
+        expect(config.selectedRestaurant?.address,
+            'Bahnhofstrasse 10, 8001 Zúrich, Suiza');
+        expect(config.selectedRestaurant?.phoneNumber, '+41 44 555 01 23');
+        expect(config.selectedRestaurant?.companyId, 'c1');
+        // Arriba, junto al local, sin abrir el menú.
+        expect(
+            tester
+                .widget<Text>(find.byKey(const ValueKey('venue_company')))
+                .data,
+            'Grupo');
+        await press(tester, find.byTooltip('Ana'));
+        expect(find.text('Administrador · Grupo'), findsOneWidget);
+      });
+
+      testWidgets('una invitación se acepta desde el menú', (tester) async {
+        await pumpTwoVenues(tester);
+        firestore.restaurants['r3'] = Restaurant(
+          id: 'r3',
+          name: 'Seeblick',
+          address: 'Calle 3',
+          companyId: 'c9',
+          ownerId: '',
+          assignedUsers: [],
+          userRoles: {},
+        );
+        await firestore.createInvites([
+          const Invite(
+            companyId: 'c9',
+            companyName: 'Otra',
+            venueId: 'r3',
+            venueName: 'Seeblick',
+            role: UserRole.employee,
+            email: 'ana@x.com',
+            invitedBy: 'z',
+          ),
+        ]);
+
+        await press(tester, venueMenu);
+        await press(tester, find.text('Te invitaron a Seeblick'));
+        expect(inDialog('Entrarás con el rol: Empleado.'), findsOneWidget);
+        await press(tester, inDialog('Aceptar'));
+
+        expect(tester.takeException(), isNull);
+        expect(config.selectedRestaurant?.id, 'r3');
+        expect(config.roleForRestaurant('r3'), UserRole.employee);
+        expect(firestore.invites, isEmpty);
+      });
+
+      testWidgets('sin local ni empresa se empieza creando la empresa',
+          (tester) async {
+        firestore.restaurants.clear();
+        await pumpHome(tester, const WebDashboardScreen(),
+            withVenue: false, settle: false);
+        await press(tester, find.text('Quiero crear mi empresa'));
+        expect(find.textContaining('Es solo para dueños'), findsOneWidget);
+        await press(tester, inDialog('Crear'));
+        expect(inDialog('Escribe el nombre de la empresa.'), findsOneWidget);
+        await tester.enterText(
+            find.descendant(of: dialog, matching: find.byType(TextField)),
+            'Grupo');
+        await press(tester, inDialog('Crear'));
+        expect(tester.takeException(), isNull);
+        expect(config.companies.single.name, 'Grupo');
+        expect(find.text('Declarar mi restaurante'), findsOneWidget);
+      });
+    });
+
+    testWidgets('el buscador abre el producto elegido, sin mirar acentos',
+        (tester) async {
+      firestore.inventory['r1'] = {
+        for (final name in ['Lomo', 'Salmón']) name: product(name),
+      };
+      await pumpHome(tester, const WebDashboardScreen(), settle: false);
+      Future<void> search(String text, String name) async {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.control);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
+        await pumpConsole(tester);
+        await tester.enterText(
+            find.descendant(
+                of: find.byType(Dialog), matching: find.byType(TextField)),
+            text);
+        await pumpConsole(tester);
+        await tester.tap(find.widgetWithText(ListTile, name));
+        await pumpConsole(tester);
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(ValueKey('panel_$name')), findsOneWidget);
+      }
+
+      await search('salmon', 'Salmón');
+      expect(find.byKey(const ValueKey('Lomo')), findsNothing);
+      // Con Inventario ya abierto también.
+      await search('lomo', 'Lomo');
+      expect(find.byKey(const ValueKey('Salmón')), findsNothing);
+    });
+
+    testWidgets('recargar la página vuelve a la misma sección', (tester) async {
+      await pumpHome(tester, const WebDashboardScreen(), settle: false);
+      await tester.tap(find.byIcon(Icons.view_list_outlined).first);
+      await pumpConsole(tester);
+      await tester.pumpWidget(const SizedBox());
+      await pumpHome(tester, const WebDashboardScreen(), settle: false);
+      await pumpConsole(tester);
+      expect(find.byType(WebInventoryScreen), findsOneWidget);
+    });
+
+    testWidgets('la moneda del local se elige en Ajustes', (tester) async {
+      await pumpSettings(tester, tab: 'Local');
+      await tap(tester, field('currency'));
+      await tap(tester, find.text('CHF').last);
+      await tap(tester, find.text('Guardar'));
+      expect(tester.takeException(), isNull);
+      expect(firestore.restaurants['r1']?.currency, 'CHF');
+      expect(config.selectedRestaurant?.currency, 'CHF');
+    });
+
+    testWidgets('el menú lateral se usa con el teclado', (tester) async {
+      await pumpHome(tester, const WebDashboardScreen(), settle: false);
+      final settings = find.byType(WebSettingsScreen);
+      expect(settings, findsNothing);
+      Focus.of(tester.element(find.byIcon(Icons.settings_outlined)))
+          .requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await pumpConsole(tester);
+      expect(settings, findsOneWidget);
+    });
+
     testWidgets('la consola también pregunta antes de salir de Ajustes',
         (tester) async {
       await pumpHome(tester, const WebDashboardScreen(), settle: false);
@@ -482,16 +773,16 @@ void main() {
       }
 
       final settings = find.byType(WebSettingsScreen);
-      await press(find.byIcon(Icons.tune_outlined));
+      await press(find.byIcon(Icons.settings_outlined));
       await press(find.text('Proveedores').first);
       await press(find.text('Mar SA'));
       await write(tester, 'notes', 'Martes');
 
       // Tocar otra vez Ajustes no pierde nada: no pregunta.
-      await press(find.byIcon(Icons.tune_rounded));
+      await press(find.byIcon(Icons.settings_rounded));
       expect(dialog, findsNothing);
 
-      await press(find.byIcon(Icons.inventory_2_outlined).first);
+      await press(find.byIcon(Icons.view_list_outlined).first);
       await press(inDialog('Cancelar'));
       expect(settings, findsOneWidget);
       expect(find.text('Martes'), findsOneWidget);
@@ -545,7 +836,8 @@ void main() {
   group('personal', () {
     testWidgets('cambiar el rol y quitar el acceso', (tester) async {
       await pumpSettings(tester, tab: 'Personal');
-      expect(find.text('AAAA1111'), findsOneWidget);
+      // Los locales sin empresa no invitan.
+      expect(find.text('Invitar'), findsNothing);
       // Solo Beto: Ana es la dueña.
       await tap(tester, find.textContaining('▾'));
       await tap(tester, find.textContaining('Empleado (').last);
@@ -557,12 +849,66 @@ void main() {
       expect(find.text('Beto'), findsNothing);
     });
 
-    testWidgets('regenerar cambia el código', (tester) async {
-      await pumpSettings(tester, tab: 'Personal');
-      await tap(tester, find.text('Regenerar'));
-      await tap(tester, inDialog('Regenerar'));
-      expect(firestore.restaurants['r1']!.joinCode, isNot('AAAA1111'));
-      expect(find.text('AAAA1111'), findsNothing);
+    final emailField =
+        find.descendant(of: dialog, matching: find.byType(TextField));
+
+    testWidgets('un ADMIN invita, cancela y quita a otro ADMIN',
+        (tester) async {
+      firestore.companies['c1'] = Company(id: 'c1', name: 'Grupo', admins: [
+        for (final (uid, name) in [('u', 'Ana'), ('w', 'Caro')])
+          AppUser(
+            uid: uid,
+            name: name,
+            email: '$name@x.com',
+            role: UserRole.admin,
+            assignedRestaurants: const [],
+          ),
+      ]);
+      await pumpSettings(tester, tab: 'Personal', inCompany: true);
+      expect(find.text('Administrador · Tú'), findsOneWidget);
+
+      await tap(tester, find.text('Invitar'));
+      await tester.enterText(emailField, 'mal');
+      await tap(tester, inDialog('Invitar'));
+      expect(inDialog('Escribe un correo válido.'), findsOneWidget);
+      await tester.enterText(emailField, 'beto@x.com');
+      await tap(tester, inDialog('Invitar'));
+      expect(inDialog('beto@x.com ya tiene acceso a R1.'), findsOneWidget);
+      await tester.enterText(emailField, 'Dana@x.com');
+      await tap(tester, inDialog('Invitar'));
+      expect(
+          find.descendant(
+              of: dialog, matching: find.textContaining('dana@x.com')),
+          findsOneWidget);
+      await tap(tester, inDialog('Cerrar'));
+      expect(firestore.invites.values.single.role, UserRole.employee);
+      expect(find.text('dana@x.com · Empleado'), findsOneWidget);
+
+      await tap(tester, find.byTooltip('Cancelar invitación'));
+      expect(firestore.invites, isEmpty);
+
+      // Ordenados por nombre: Ana (yo, sin botón), Beto y Caro.
+      await tap(tester, find.byIcon(Icons.person_remove_outlined).last);
+      await tap(tester, inDialog('Quitar acceso'));
+      expect(find.text('Caro'), findsNothing);
+      expect(firestore.companies['c1']!.admins.single.uid, 'u');
+    });
+
+    testWidgets('un gerente invita pero no cambia roles', (tester) async {
+      await pumpSettings(tester,
+          tab: 'Personal', role: UserRole.restaurantManager, inCompany: true);
+      expect(find.textContaining('▾'), findsNothing);
+      expect(find.byIcon(Icons.person_remove_outlined), findsNothing);
+      await tap(tester, find.text('Invitar'));
+      expect(inDialog('R1'), findsOneWidget);
+      expect(find.textContaining('Administrador de toda'), findsNothing);
+      await tester.enterText(emailField, 'dana@x.com');
+      await tap(tester, inDialog('Invitar'));
+      expect(firestore.invites.keys, ['r1_dana@x.com']);
+      // Sin servidor en la prueba: queda mandar el mensaje a mano.
+      expect(
+          find.textContaining('No se pudo enviar el correo'), findsOneWidget);
+      expect(inDialog('Copiar mensaje'), findsOneWidget);
     });
   });
 
@@ -653,8 +999,9 @@ void main() {
         ],
         [1, 2, 1],
       );
-      // Tampoco se repiten fichas, ubicaciones ni categorías.
-      expect(firestore.products['r1'], hasLength(4));
+      // Tampoco se repiten fichas, ubicaciones ni categorías: los dos renglones
+      // de Vino son el mismo producto.
+      expect(firestore.products['r1'], hasLength(3));
       expect(firestore.locations['r1'], hasLength(3));
       expect(firestore.categories['r1'], hasLength(3));
     });
@@ -686,6 +1033,76 @@ void main() {
       // Al terminar se puede volver a importar.
       expect((await run()).existing, 2);
       expect(firestore.inventory['r1'], hasLength(4));
+    });
+
+    group('desde un archivo', () {
+      late FakeBrowserFiles files;
+      Future<void> pumpImport(WidgetTester tester) async {
+        files = FakeBrowserFiles();
+        await pumpHome(
+            tester, WebSettingsImport(restaurantId: 'r1', files: files));
+      }
+
+      Future<void> drop(WidgetTester tester, List<int> bytes,
+          {String name = 'lista.csv'}) async {
+        files.onDrop!(BrowserFile(
+          name: name,
+          size: bytes.length,
+          read: () async => Uint8List.fromList(bytes),
+        ));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('soltarlo muestra los productos y se importan',
+          (tester) async {
+        await pumpImport(tester);
+        files.onHover!(true);
+        await tester.pumpAndSettle();
+        expect(find.text('Suelta el archivo'), findsOneWidget);
+        files.onHover!(false);
+        await drop(tester, utf8.encode('Nombre;Stock\nArroz;2,5\nSal;1'));
+        expect(find.text('lista.csv'), findsOneWidget);
+        expect(csv, findsNothing);
+        await tap(tester, find.textContaining('Importar 2'));
+        expect(stored('Arroz').single.quantity, 2.5);
+        // Listo para otro archivo.
+        expect(find.text('lista.csv'), findsNothing);
+        expect(csv, findsOneWidget);
+      });
+
+      testWidgets('el botón abre el archivo y se puede quitar', (tester) async {
+        await pumpImport(tester);
+        files.next = BrowserFile(
+          name: 'otra.csv',
+          size: 5,
+          read: () async => utf8.encode('Arroz'),
+        );
+        await tap(tester, find.text('Elegir archivo'));
+        expect(find.text('Arroz'), findsOneWidget);
+        await tap(tester, find.text('Quitar'));
+        expect(find.text('Arroz'), findsNothing);
+        expect(csv, findsOneWidget);
+      });
+
+      testWidgets('avisa si no sirve y deja probar otro', (tester) async {
+        await pumpImport(tester);
+        await drop(tester, [0x50, 0x4B, 3, 4, 0], name: 'lista.xlsx');
+        expect(find.textContaining('libro de Excel'), findsOneWidget);
+        await drop(tester, utf8.encode('Stock;Unidad\n3;kg'));
+        expect(find.textContaining('columna «Nombre»'), findsOneWidget);
+        await drop(tester, utf8.encode('Arroz;3'));
+        expect(find.text('Arroz'), findsOneWidget);
+        expect(find.text('No se puede usar ese archivo'), findsNothing);
+      });
+
+      testWidgets('baja la plantilla y deja de escuchar al salir',
+          (tester) async {
+        await pumpImport(tester);
+        await tap(tester, find.text('Descargar plantilla'));
+        expect(CsvInventoryParser.parseFile(files.downloaded!), hasLength(3));
+        await tester.pumpWidget(const SizedBox());
+        expect(files.onDrop, isNull);
+      });
     });
 
     testWidgets('en Android también saltea lo que ya está', (tester) async {

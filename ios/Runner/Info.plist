@@ -5,11 +5,11 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Mi Despensa</string>
+	<string>KartaCore</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Mi Despensa necesita acceso a la cámara para escanear códigos QR, códigos de barras y fotografiar productos.</string>
+	<string>KartaCore necesita acceso a la cámara para escanear códigos QR, códigos de barras y fotografiar productos.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Mi Despensa necesita acceso a tu galería para seleccionar fotos de productos.</string>
+	<string>KartaCore necesita acceso a tu galería para seleccionar fotos de productos.</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

@@ -29,7 +29,6 @@ dependencies:
   google_fonts: ^6.2.1
   intl: ^0.20.2
   image_picker: ^1.0.4
-  qr_flutter: ^4.1.0
 
   # PDF Generation
   printing: ^5.11.1
@@ -47,6 +46,7 @@ dependencies:
 
   # File Handling
   path_provider: ^2.1.1
+  web: ^1.1.1
 
   # AI & Scanning
   google_mlkit_image_labeling: ^0.13.0
@@ -63,9 +63,9 @@ dev_dependencies:
 flutter_launcher_icons:
   android: "ic_launcher"
   ios: true
-  image_path: "assets/icons/app_icon.png"
-  adaptive_icon_background: "#1B4332"
-  adaptive_icon_foreground: "assets/icons/app_icon_foreground.png"
+  image_path: "tool/icons/app_icon.png"
+  adaptive_icon_background: "#2C3033"
+  adaptive_icon_foreground: "tool/icons/app_icon_foreground.png"
 
 flutter:
   uses-material-design: true

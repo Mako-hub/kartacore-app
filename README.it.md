@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="assets/icons/app_icon.png" alt="Mi Despensa" width="112" />
+  <img src="assets/icons/app_icon.png" alt="KartaCore" width="112" />
 </p>
 
-<h1 align="center">Mi Despensa</h1>
+<h1 align="center">KartaCore</h1>
 
 <p align="center">
   🌐 <a href="README.md">English</a> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <strong>Italiano</strong>
@@ -25,12 +25,12 @@
 
 ## Da app solo Android ad Android + Console web
 
-Mi Despensa è nata come **app esclusivamente Android, offline-first**, pensata per le brigate di cucina in pieno servizio. Oggi, dallo stesso codice Flutter, offre **due superfici complementari** che condividono Firebase Auth, i dati Firestore, i ruoli e la sincronizzazione in tempo reale:
+KartaCore è nata come **app esclusivamente Android, offline-first**, pensata per le brigate di cucina in pieno servizio. Oggi, dallo stesso codice Flutter, offre **due superfici complementari** che condividono Firebase Auth, i dati Firestore, i ruoli e la sincronizzazione in tempo reale:
 
 | Superficie | Pubblico | Cos'è |
 |---|---|---|
 | **App Android** | Cucina, bar, magazzino, manutenzione, sala | Lo strumento sul campo: scansione con fotocamera (ML Kit OCR / etichette / codice a barre), Firestore offline-first, fogli di etichette QR, condivisione WhatsApp/testo e stampa nativa. |
-| **Console web (dashboard desktop)** | Proprietari, direzione, acquisti, amministrazione | Console di gestione responsive su [midespensa.makotech.ch](https://midespensa.makotech.ch/): sidebar di lavoro, dashboard esecutiva densa, inventario live, acquisti, operazioni, report e impostazioni. |
+| **Console web (dashboard desktop)** | Proprietari, direzione, acquisti, amministrazione | Console di gestione responsive su [kartacore.makotech.ch](https://kartacore.makotech.ch/): sidebar di lavoro, dashboard esecutiva densa, inventario live, acquisti, operazioni, report e impostazioni. |
 
 La console web è in **espansione attiva**: centralizza già una vista esecutiva ricca e i principali flussi gestionali, e verrà completata con più metriche, dashboard e moduli desktop sugli stessi dati condivisi. Android resta il compagno di acquisizione per il campo.
 
@@ -40,7 +40,7 @@ La console web è in **espansione attiva**: centralizza già una vista esecutiva
 
 Nelle cucine ad alto volume e negli hotel con più reparti, turni e ricambio del personale, la sfida non è solo sapere *quanto resta*, ma **dove si trova ogni ingrediente o pentola senza perdere minuti in pieno servizio**, controllare le scadenze, registrare gli scarti reali, mantenere la catena del freddo (HACCP) e coordinare gli ordini ai fornitori.
 
-**Mi Despensa** offre flussi dedicati per ogni ruolo:
+**KartaCore** offre flussi dedicati per ogni ruolo:
 
 | Reparto / Ruolo | Strumenti chiave nell'app |
 |---|---|
@@ -110,7 +110,7 @@ Costruita con Flutter Web (`kIsWeb`) e un livello web dedicato in `lib/screens/w
    ```bash
    flutter build web --release --base-href /
    ```
-   Il contenuto di `build/web/` viene caricato direttamente nella radice del sito, incluso `.htaccess` (tipo MIME WASM, header `no-cache` per gli entry point Flutter e header di sicurezza). L'archivio pronto da caricare, con tutti i file nella radice, viene generato in `build/mi_despensa_web_hostinger.zip` ed è servito su **https://midespensa.makotech.ch/**.
+   Il contenuto di `build/web/` viene caricato direttamente nella radice del sito, incluso `.htaccess` (tipo MIME WASM, header `no-cache` per gli entry point Flutter e header di sicurezza). L'archivio pronto da caricare, con tutti i file nella radice, viene generato in `build/mi_despensa_web_hostinger.zip` ed è servito su **https://kartacore.makotech.ch/**.
 
 ---
 

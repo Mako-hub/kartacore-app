@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Paleta y estilos globales de Mi Despensa.
+/// Paleta y estilos globales de KartaCore.
 ///
 /// Estilo "Bistró Gourmet": verdes bosque, fondos cálidos y acentos ámbar.
 class AppColors {

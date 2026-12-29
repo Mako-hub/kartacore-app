@@ -9,6 +9,7 @@ import 'package:mi_despensa_app/screens/web/web_report_export.dart';
 import 'package:mi_despensa_app/screens/web/web_sheet.dart';
 import 'package:mi_despensa_app/screens/web/web_table_page.dart';
 import 'package:mi_despensa_app/services/sharing_service.dart';
+import 'package:mi_despensa_app/utils/currency.dart';
 import 'package:mi_despensa_app/utils/inventory_query.dart';
 
 /// Valor del stock, producto por producto.
@@ -51,13 +52,17 @@ class _WebReportValuationState extends State<WebReportValuation> {
         WebSheetTile(
           label: context.tr('web_rep_total'),
           value: webMoney(context, total),
+          icon: Icons.account_balance_wallet_outlined,
         ),
         WebSheetTile(
           label: context.tr('valued_products'),
+          icon: Icons.inventory_2_outlined,
           value: '${rows.length}',
         ),
         WebSheetTile(
-            label: context.tr('web_count_unpriced'), value: '$unpriced'),
+            label: context.tr('web_count_unpriced'),
+            value: '$unpriced',
+            icon: Icons.money_off_rounded),
       ],
       toolbar: [
         WebSearchField(onChanged: (text) => setState(() => _search = text)),
@@ -132,7 +137,7 @@ class _WebReportValuationState extends State<WebReportValuation> {
                   alignEnd: true,
                   sortKey: unitCost,
                   cell: (context, item) => WebCellText(
-                    '\$${money.format(unitCost(item) ?? 0)}',
+                    withCurrency(money.format(unitCost(item) ?? 0)),
                     mono: true,
                   ),
                 ),

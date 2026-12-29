@@ -21,6 +21,7 @@ import 'package:mi_despensa_app/providers/inventory_management_provider.dart';
 import 'package:mi_despensa_app/providers/reporting_provider.dart';
 import 'package:mi_despensa_app/providers/theme_provider.dart';
 import 'package:mi_despensa_app/screens/auth/email_verification_screen.dart';
+import 'package:mi_despensa_app/screens/auth/invite_screen.dart';
 import 'package:mi_despensa_app/screens/auth/login_screen.dart';
 import 'package:mi_despensa_app/screens/inventory/inventory_list_screen.dart';
 import 'package:mi_despensa_app/screens/auth/register_screen.dart';
@@ -30,6 +31,7 @@ import 'package:mi_despensa_app/screens/inventory/csv_import_screen.dart';
 import 'package:mi_despensa_app/screens/operations/operations_hub_screen.dart';
 import 'package:mi_despensa_app/screens/settings/settings_screen.dart';
 import 'package:mi_despensa_app/screens/settings/locations_screen.dart';
+import 'package:mi_despensa_app/screens/settings/areas_screen.dart';
 import 'package:mi_despensa_app/screens/settings/categories_screen.dart';
 import 'package:mi_despensa_app/screens/settings/suppliers_screen.dart';
 import 'package:mi_despensa_app/screens/settings/restaurant_settings_screen.dart';
@@ -38,6 +40,8 @@ import 'package:mi_despensa_app/screens/web/web_dashboard_screen.dart';
 import 'package:mi_despensa_app/l10n/app_strings.dart';
 import 'package:mi_despensa_app/theme/app_theme.dart';
 import 'package:mi_despensa_app/theme/web_theme.dart';
+import 'package:mi_despensa_app/widgets/brand_panel.dart';
+import 'package:mi_despensa_app/widgets/karta_core_mark.dart';
 import 'firebase_options.dart';
 
 void main() async {
@@ -74,7 +78,8 @@ void main() async {
           ChangeNotifierProvider<LocaleProvider>(
               create: (_) => LocaleProvider()),
           ChangeNotifierProvider<AppConfigProvider>(
-            create: (_) => AppConfigProvider(authService, firestoreService),
+            create: (_) => AppConfigProvider(authService, firestoreService,
+                remembersVenue: kIsWeb),
           ),
           ChangeNotifierProvider<ProductCatalogProvider>(
             create: (_) => ProductCatalogProvider(firestoreService),
@@ -104,7 +109,7 @@ class MyApp extends StatelessWidget {
     final localeProvider = Provider.of<LocaleProvider>(context);
 
     return MaterialApp(
-      title: 'Mi Despensa',
+      title: 'KartaCore',
       debugShowCheckedModeBanner: false,
       themeMode: themeProvider.themeMode,
       theme: kIsWeb ? WebThemeData.light() : AppTheme.light,
@@ -118,7 +123,10 @@ class MyApp extends StatelessWidget {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      home: const AuthGate(),
+      home: InviteGate(
+        link: kIsWeb ? Uri.base.queryParameters['invitacion'] : null,
+        child: const AuthGate(),
+      ),
       routes: {
         '/login': (context) => const AuthGate(),
         '/register': (context) => const RegisterScreen(),
@@ -137,6 +145,7 @@ class MyApp extends StatelessWidget {
         '/locations': (context) => const LocationsScreen(),
         '/categories': (context) => const CategoriesScreen(),
         '/suppliers': (context) => const SuppliersScreen(),
+        '/areas': (context) => const AreasScreen(),
         '/restaurant_settings': (context) => const RestaurantSettingsScreen(),
         '/user_management': (context) => const UserManagementScreen(),
       },
@@ -177,6 +186,8 @@ class SplashScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // Para que el dibujo ya esté cuando se levanta la campana del login.
+    unawaited(precacheImage(BrandPanel.icon, context));
 
     return Scaffold(
       body: Center(
@@ -186,15 +197,14 @@ class SplashScreen extends StatelessWidget {
             ClipRRect(
               borderRadius: BorderRadius.circular(26),
               child: Image.asset(
-                'assets/icons/app_icon.png',
+                'assets/icons/app_icon_2.png',
                 width: 92,
                 height: 92,
                 fit: BoxFit.cover,
               ),
             ),
             const SizedBox(height: 22),
-            Text(
-              context.tr('app_name'),
+            KartaCoreMark(
               style: theme.textTheme.titleLarge?.copyWith(fontSize: 26),
             ),
             const SizedBox(height: 6),

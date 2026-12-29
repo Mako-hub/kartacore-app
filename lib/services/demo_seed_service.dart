@@ -1,10 +1,13 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:mi_despensa_app/utils/default_locations.dart';
+import 'package:mi_despensa_app/l10n/app_strings.dart';
 import 'package:uuid/uuid.dart';
 import 'package:mi_despensa_app/models/data_models.dart';
 import 'package:mi_despensa_app/providers/app_config_provider.dart';
 import 'package:mi_despensa_app/providers/inventory_management_provider.dart';
 import 'package:mi_despensa_app/providers/product_catalog_provider.dart';
 import 'package:mi_despensa_app/services/firestore_service.dart';
+import 'package:mi_despensa_app/utils/inventory_query.dart';
 
 /// Siembra un restaurante de ejemplo realista (hotel/bistró) para que
 /// cualquier persona pueda evaluar todas las pantallas en menos de 10 segundos.
@@ -17,39 +20,26 @@ class DemoSeedService {
   }) async {
     final user = appConfig.currentUser;
     if (user == null) {
-      throw Exception('Debes iniciar sesión primero.');
+      throw Exception(AppStrings.translate(
+          AppStrings.currentLocaleCode, 'err_debes_iniciar_sesion_primero'));
     }
 
-    final joinCode = await appConfig.generateGlobalUniqueToken();
-    final resId = const Uuid().v4();
-    final demoRes = Restaurant(
-      id: resId,
+    final company = appConfig.companies.firstOrNull;
+    if (company == null) {
+      throw Exception(AppStrings.translate(
+          AppStrings.currentLocaleCode, 'err_primero_crea_tu_empresa'));
+    }
+    final demoRes = await appConfig.createVenue(
+      company.id,
       name: 'Bistró Alpino (Demo)',
       address: 'Bahnhofstrasse 42 · Demo',
       phoneNumber: '+41 44 555 01 23',
       managerNotes: 'Establecimiento de demostración con datos realistas.',
-      ownerId: user.uid,
-      assignedUsers: [user.uid],
-      userRoles: {user.uid: UserRole.owner.toString()},
-      joinCode: joinCode,
-      locationsInitialized: true,
     );
-
-    await firestore.createRestaurant(demoRes);
-
-    final updatedUser = AppUser(
-      uid: user.uid,
-      email: user.email,
-      name: user.name,
-      role: user.role,
-      assignedRestaurants: [...user.assignedRestaurants, demoRes.id],
-    );
-    await appConfig.updateUserProfile(updatedUser);
-    await appConfig.setSelectedRestaurant(demoRes);
 
     await populateDemoData(
       restaurantId: demoRes.id,
-      user: updatedUser,
+      user: appConfig.currentUser,
       firestore: firestore,
       inventory: inventory,
       catalog: catalog,
@@ -75,19 +65,21 @@ class DemoSeedService {
       await inventory.seedDefaultLocations(restaurantId);
     }
 
-    String? findLoc(String keyword) {
+    String? findLoc(DefaultLocationSpec spec, String keyword) {
       for (final l in inventory.locations) {
-        if (l.name.toLowerCase().contains(keyword)) return l.id;
+        if (spec.matches(l.name) || l.name.toLowerCase().contains(keyword)) {
+          return l.id;
+        }
       }
       return inventory.locations.isNotEmpty
           ? inventory.locations.first.id
           : null;
     }
 
-    final heladeraId = findLoc('heladera');
-    final depositoId = findLoc('dep');
-    final barraId = findLoc('barra');
-    final cocinaId = findLoc('cocina');
+    final heladeraId = findLoc(fridgeLocation, 'heladera');
+    final depositoId = findLoc(dryStorageLocation, 'dep');
+    final barraId = findLoc(barLocation, 'barra');
+    final cocinaId = findLoc(kitchenLocation, 'cocina');
 
     // 1. Categorías
     Future<String> ensureCat(String name) async {
@@ -321,20 +313,27 @@ class DemoSeedService {
       ),
     ];
 
+    // Si otro local ya los creó, se usan esos y no se repiten.
+    final shared = {
+      for (final product in await firestore.getAllProducts(restaurantId))
+        InventoryQuery.fold(product.name.trim()): product,
+    };
+    final categoryNames = {for (final c in catalog.categories) c.id: c.name};
     for (final item in samples) {
-      await firestore.createProduct(
-          Product(
-            id: item.productId,
-            name: item.productName,
-            categoryId: item.categoryId,
-            supplierId: item.supplierId,
-            unit: item.inventoryUnit,
-            isArchived: false,
-          ),
-          restaurantId);
+      final existing = shared[InventoryQuery.fold(item.productName.trim())];
       await inventory.addInventoryItem(
-        item,
+        existing == null ? item : item.copyWith(productId: existing.id),
         restaurantId,
+        product: existing != null
+            ? null
+            : Product(
+                id: item.productId,
+                name: item.productName,
+                unit: item.productUnit,
+                categoryId: item.categoryId,
+                categoryName: categoryNames[item.categoryId],
+                isArchived: false,
+              ),
         userEmail: user?.email,
         userId: user?.uid,
       );
@@ -346,6 +345,8 @@ class DemoSeedService {
       await inventory.completeCleaningTask(
         inventory.cleaningTasks.first,
         user?.name ?? 'Equipo Limpieza',
+        userEmail: user?.email,
+        userId: user?.uid,
       );
     }
 

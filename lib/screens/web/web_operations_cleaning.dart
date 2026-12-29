@@ -83,10 +83,12 @@ class _WebOperationsCleaningState extends State<WebOperationsCleaning> {
         };
 
     // Cada número es lo que se ve al tocarlo, con los demás filtros puestos.
-    WebSheetTile tile(bool? done, String label, Color? color) => WebSheetTile(
+    WebSheetTile tile(bool? done, String label, IconData icon, Color? color) =>
+        WebSheetTile(
           label: context.tr(label),
           value:
               '${filtered.where((task) => done == null || task.isDoneAt(now) == done).length}',
+          icon: icon,
           color: color,
           active: _done == done,
           onTap: () => setState(() => _done = done),
@@ -95,9 +97,12 @@ class _WebOperationsCleaningState extends State<WebOperationsCleaning> {
     return WebTablePage(
       tiles: [
         if (tasks.isNotEmpty) ...[
-          tile(null, 'web_inv_tile_total', null),
-          tile(false, 'web_clean_pending', WebPalette.warning(context)),
-          tile(true, 'web_clean_done', WebPalette.success(context)),
+          tile(null, 'web_inv_tile_total', Icons.cleaning_services_outlined,
+              null),
+          tile(false, 'web_clean_pending', Icons.schedule_rounded,
+              WebPalette.warning(context)),
+          tile(true, 'web_clean_done', Icons.check_circle_outline_rounded,
+              WebPalette.success(context)),
         ],
       ],
       toolbar: [

@@ -4,10 +4,16 @@ import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mi_despensa_app/l10n/app_strings.dart';
+import 'package:mi_despensa_app/models/area.dart';
 import 'package:mi_despensa_app/models/data_models.dart';
+import 'package:mi_despensa_app/models/monthly_closure.dart';
+import 'package:mi_despensa_app/models/stock_request.dart';
+import 'package:mi_despensa_app/models/stock_transfer.dart';
+import 'package:mi_despensa_app/models/supplier_order.dart';
 import 'package:mi_despensa_app/providers/app_config_provider.dart';
 import 'package:mi_despensa_app/providers/inventory_management_provider.dart';
 import 'package:mi_despensa_app/providers/product_catalog_provider.dart';
@@ -20,7 +26,12 @@ import 'package:mi_despensa_app/services/product_lookup_service.dart';
 import 'package:mi_despensa_app/utils/default_locations.dart';
 import 'package:mi_despensa_app/utils/hospitality_presets.dart';
 import 'package:mi_despensa_app/utils/item_group.dart';
+import 'package:mi_despensa_app/utils/movement.dart';
+import 'package:mi_despensa_app/utils/purchase_order.dart';
+import 'package:mi_despensa_app/widgets/inventory_item_actions.dart';
 import 'package:mi_despensa_app/utils/validators.dart';
+import 'package:mi_despensa_app/utils/item_costs.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class FakeAuthService implements AuthService {
   final _controller = StreamController<AppUser?>.broadcast();
@@ -39,6 +50,11 @@ class FakeAuthService implements AuthService {
 
   @override
   bool get isCurrentUserEmailVerified => emailVerified;
+
+  String? idToken;
+
+  @override
+  Future<String?> getIdToken() async => idToken;
 
   @override
   Future<void> sendEmailVerification() async {
@@ -84,10 +100,21 @@ class FakeAuthService implements AuthService {
 }
 
 class FakeFirestoreService implements FirestoreService {
+  bool unsentWrites = false;
+  int localDataCleared = 0;
+
+  @override
+  Future<bool> hasUnsentWrites() async => unsentWrites;
+
+  @override
+  Future<void> clearLocalData() async => localDataCleared++;
+
   final Map<String, AppUser> users = {};
   final Map<String, Restaurant> restaurants = {};
   final Map<String, Map<String, Product>> products = {};
-  final List<(String, String, bool)> accessSyncs = [];
+  final List<(String, String)> accessSyncs = [];
+  final Map<String, Company> companies = {};
+  final Map<String, Invite> invites = {};
   final Map<String, Map<String, InventoryItem>> inventory = {};
   final Map<String, Map<String, InventoryLocation>> locations = {};
   final Map<String, Map<String, ProductCategory>> categories = {};
@@ -122,8 +149,16 @@ class FakeFirestoreService implements FirestoreService {
   Future<List<AppUser>> getAllUsers() async => users.values.toList();
 
   @override
-  Future<List<AppUser>> getRestaurantMembers(Restaurant restaurant) async =>
-      [for (final uid in restaurant.assignedUsers) users[uid]!];
+  Future<List<AppUser>> getRestaurantMembers(Restaurant restaurant) async => [
+        for (final uid in restaurant.assignedUsers)
+          AppUser(
+            uid: uid,
+            name: users[uid]?.name,
+            email: users[uid]?.email,
+            role: restaurant.roleForUser(uid) ?? UserRole.viewer,
+            assignedRestaurants: [restaurant.id],
+          ),
+      ];
 
   @override
   Future<void> removeUserFromRestaurant(
@@ -163,9 +198,12 @@ class FakeFirestoreService implements FirestoreService {
   }
 
   @override
-  Future<List<Restaurant>> getRestaurantsByUser(String userId) async {
+  Future<List<Restaurant>> getRestaurantsByUser(String userId,
+      {Iterable<String> companyIds = const []}) async {
     return restaurants.values
-        .where((r) => r.assignedUsers.contains(userId))
+        .where((r) =>
+            r.assignedUsers.contains(userId) ||
+            companyIds.contains(r.companyId))
         .toList();
   }
 
@@ -176,6 +214,7 @@ class FakeFirestoreService implements FirestoreService {
       address: restaurant.address,
       phoneNumber: () => restaurant.phoneNumber,
       managerNotes: () => restaurant.managerNotes,
+      currency: () => restaurant.currency,
     );
   }
 
@@ -189,50 +228,102 @@ class FakeFirestoreService implements FirestoreService {
   }
 
   @override
-  Future<String?> getRestaurantIdByJoinCode(String joinCode) async {
-    for (final r in restaurants.values) {
-      if (r.joinCode == joinCode) return r.id;
-    }
-    return null;
+  Future<void> syncRestaurantAccess(AppUser user, Restaurant restaurant) async {
+    accessSyncs.add((user.uid, restaurant.id));
   }
 
   @override
-  Future<void> joinRestaurant(
-      AppUser user, String restaurantId, String joinCode) async {
-    final r = restaurants[restaurantId]!;
-    restaurants[restaurantId] = r.copyWith(
+  Future<Company> createCompany(String name, AppUser admin,
+      {List<Restaurant> venues = const []}) async {
+    final id = 'c${companies.length + 1}';
+    for (final venue in venues) {
+      restaurants[venue.id] = Restaurant.fromMap({
+        ...restaurants[venue.id]!.toMap(),
+        'companyId': id,
+        'ownerId': '',
+        'assignedUsers': [...venue.assignedUsers]..remove(admin.uid),
+        'userRoles': {...venue.userRoles}..remove(admin.uid),
+      }, venue.id);
+    }
+    return companies[id] = Company(id: id, name: name, admins: [admin]);
+  }
+
+  @override
+  Future<List<Company>> getCompaniesByAdmin(String userId) async =>
+      companies.values.where((c) => c.hasAdmin(userId)).toList();
+
+  void _setAdmins(String companyId, List<AppUser> admins) =>
+      companies[companyId] = Company(
+          id: companyId, name: companies[companyId]!.name, admins: admins);
+
+  @override
+  Future<void> removeCompanyAdmin(String userId, String companyId) async =>
+      _setAdmins(companyId, [
+        for (final admin in companies[companyId]!.admins)
+          if (admin.uid != userId) admin,
+      ]);
+
+  @override
+  Future<List<Invite>> getInvitesForEmail(String email) async =>
+      invites.values.where((i) => i.email == email.toLowerCase()).toList();
+
+  @override
+  Future<List<Invite>> getVenueInvites(String restaurantId) async =>
+      invites.values.where((i) => i.venueId == restaurantId).toList();
+
+  @override
+  Future<List<Invite>> getAdminInvites(String companyId) async => invites.values
+      .where((i) => i.companyId == companyId && i.role == UserRole.admin)
+      .toList();
+
+  @override
+  Future<void> createInvites(List<Invite> created) async =>
+      invites.addAll({for (final invite in created) invite.id: invite});
+
+  @override
+  Future<void> deleteInvite(Invite invite) async => invites.remove(invite.id);
+
+  @override
+  Future<void> acceptInvite(AppUser user, Invite invite) async {
+    if (invites.remove(invite.id) == null) throw Exception('sin invitación');
+    final venueId = invite.venueId;
+    if (venueId == null) {
+      _setAdmins(
+          invite.companyId, [...companies[invite.companyId]!.admins, user]);
+      return;
+    }
+    final r = restaurants[venueId]!;
+    users[user.uid] = user;
+    restaurants[venueId] = r.copyWith(
       assignedUsers: [...r.assignedUsers, user.uid],
-      userRoles: {...r.userRoles, user.uid: UserRole.viewer.toString()},
+      userRoles: {...r.userRoles, user.uid: invite.role.toString()},
     );
   }
 
-  @override
-  Future<void> replaceJoinCode(Restaurant restaurant, String newCode) async {
-    restaurants[restaurant.id] =
-        restaurants[restaurant.id]!.copyWith(joinCode: newCode);
-  }
+  /// El catálogo es de la empresa, si el local tiene.
+  String _catalogOf(String restaurantId) =>
+      restaurants[restaurantId]?.companyId ?? restaurantId;
+
+  final Map<String, String> companyAccess = {};
 
   @override
-  Future<void> syncRestaurantAccess(
-    AppUser user,
-    Restaurant restaurant, {
-    required bool canManageStaff,
-  }) async {
-    accessSyncs.add((user.uid, restaurant.id, canManageStaff));
-  }
+  Future<void> syncCompanyAccess(String userId, Restaurant venue) async =>
+      companyAccess['${venue.companyId}/$userId'] = venue.id;
 
   @override
   Future<void> createProduct(Product product, String restaurantId) async {
-    products.putIfAbsent(restaurantId, () => {})[product.id] = product;
+    products.putIfAbsent(_catalogOf(restaurantId), () => {})[product.id] =
+        product;
+    _productsChanged.add(null);
   }
 
   @override
   Future<Product?> getProduct(String productId, String restaurantId) async =>
-      products[restaurantId]?[productId];
+      products[_catalogOf(restaurantId)]?[productId];
 
   @override
   Future<List<Product>> getAllProducts(String restaurantId) async =>
-      (products[restaurantId] ?? {})
+      (products[_catalogOf(restaurantId)] ?? {})
           .values
           .where((p) => !p.isArchived)
           .toList();
@@ -262,6 +353,18 @@ class FakeFirestoreService implements FirestoreService {
     return inventory[restaurantId]![itemId]!;
   }
 
+  List<InventoryItem> _visible(String restaurantId, bool withCosts) => [
+        for (final item in (inventory[restaurantId] ?? {}).values)
+          withCosts ? item : withoutCosts(item),
+      ];
+
+  Map<String, double> recordedLosses = {};
+
+  @override
+  Future<Map<String, double>> getRecordedLosses(
+          String restaurantId, DateTime start, DateTime end) async =>
+      recordedLosses;
+
   /// Cuántos artículos se pueden crear antes de que falle; null: sin límite.
   int? createItemsLeft;
 
@@ -274,14 +377,15 @@ class FakeFirestoreService implements FirestoreService {
 
   @override
   Future<List<InventoryItem>> getInventoryItemsByRestaurant(String restaurantId,
-      {bool fromServer = false}) async {
+      {bool fromServer = false, bool withCosts = true}) async {
     _checkServer(fromServer);
-    return (inventory[restaurantId] ?? {}).values.toList();
+    return _visible(restaurantId, withCosts);
   }
 
   @override
-  Stream<List<InventoryItem>> watchInventoryItems(String restaurantId) {
-    return Stream.value((inventory[restaurantId] ?? {}).values.toList());
+  Stream<List<InventoryItem>> watchInventoryItems(String restaurantId,
+      {bool withCosts = true}) {
+    return Stream.value(_visible(restaurantId, withCosts));
   }
 
   @override
@@ -306,6 +410,256 @@ class FakeFirestoreService implements FirestoreService {
       {ActivityLogEntry? log}) async {
     inventory[restaurantId]?.remove(itemId);
     if (log != null) logs.add(log);
+  }
+
+  final Map<String, List<CompanyVenue>> companyVenues = {};
+  final Map<String, StockTransfer> transfers = {};
+  final Map<String, Map<String, dynamic>> itemCosts = {};
+  final _transfersChanged = StreamController<void>.broadcast();
+
+  final _productsChanged = StreamController<void>.broadcast();
+
+  @override
+  Stream<List<Product>> watchCompanyProducts(String restaurantId) =>
+      Stream.multi((controller) {
+        Future<void> send() async =>
+            controller.add(restaurants[restaurantId]?.companyId == null
+                ? const []
+                : await getAllProducts(restaurantId));
+        send();
+        final changes = _productsChanged.stream.listen((_) => send());
+        controller.onCancel = changes.cancel;
+      });
+
+  @override
+  Stream<List<CompanyVenue>> watchCompanyVenues(String restaurantId) =>
+      Stream.value(
+          companyVenues[restaurants[restaurantId]?.companyId] ?? const []);
+
+  @override
+  Future<void> syncCompanyVenues(
+          String companyId, List<CompanyVenue> venues) async =>
+      companyVenues[companyId] = venues;
+
+  /// Pedidos por local, tal como se guardan: los precios van aparte.
+  final orders = <String, Map<String, Map<String, dynamic>>>{};
+  final orderCosts = <String, Map<String, dynamic>>{};
+  final _ordersChanged = StreamController<void>.broadcast();
+
+  List<SupplierOrder> ordersOf(String restaurantId, {bool withCosts = true}) =>
+      [
+        for (final MapEntry(key: id, value: data)
+            in (orders[restaurantId] ?? {}).entries)
+          SupplierOrder.fromMap(data, id,
+              costs: withCosts ? orderCosts[id] : null),
+      ]..sort((a, b) => b.number.compareTo(a.number));
+
+  @override
+  Stream<List<SupplierOrder>> watchOrders(String restaurantId,
+      {bool withCosts = true}) async* {
+    yield ordersOf(restaurantId, withCosts: withCosts);
+    yield* _ordersChanged.stream
+        .map((_) => ordersOf(restaurantId, withCosts: withCosts));
+  }
+
+  @override
+  Future<void> createOrder(String restaurantId, SupplierOrder order) async {
+    orders.putIfAbsent(restaurantId, () => {})[order.id] = order.toMap();
+    orderCosts[order.id] = order.costs;
+    for (final line in order.lines) {
+      await patchInventoryItem(line.itemId, restaurantId,
+          {'onShoppingList': false, 'quantityToBuy': 0});
+    }
+    _ordersChanged.add(null);
+  }
+
+  @override
+  Future<void> receiveOrder(
+    String restaurantId,
+    String orderId,
+    List<OrderReceipt> receipts, {
+    Map<String, dynamic> orderChanges = const {},
+  }) async {
+    final order = orders[restaurantId]![orderId]!;
+    final lines = {...order['lines'] as Map<String, dynamic>};
+    final costs = {...?orderCosts[orderId]?['lines'] as Map?};
+    for (final (:receipt, :stock) in receipts) {
+      final id = receipt.line.itemId;
+      final line = lines[id] as Map<String, dynamic>;
+      lines[id] = {
+        ...line,
+        'received': (line['received'] as num) + receipt.quantity,
+        if (receipt.closeRest) 'closed': true,
+      };
+      if (receipt.price case final price? when receipt.quantity > 0) {
+        final cost = {...?costs[id] as Map?};
+        costs[id] = <String, dynamic>{
+          ...cost,
+          'price': price,
+          'paid': (cost['paid'] ?? 0) + price * receipt.quantity,
+          'pricedQuantity': (cost['pricedQuantity'] ?? 0) + receipt.quantity,
+        };
+      }
+      if (stock != null) {
+        await patchInventoryItem(id, restaurantId, stock.changes,
+            quantityDelta: stock.added, log: stock.log);
+      }
+    }
+    orders[restaurantId]![orderId] = {
+      ...order,
+      ...orderChanges,
+      'lines': lines,
+    };
+    orderCosts[orderId] = {'lines': costs};
+    _ordersChanged.add(null);
+  }
+
+  @override
+  Future<void> cancelOrder(
+    String restaurantId,
+    SupplierOrder order,
+    Map<String, dynamic> closing, {
+    Map<String, double> toList = const {},
+  }) async {
+    orders[restaurantId]![order.id] = {
+      ...orders[restaurantId]![order.id]!,
+      ...closing,
+    };
+    await setShoppingQuantities(restaurantId, toList);
+    _ordersChanged.add(null);
+  }
+
+  final areas = <String, List<Area>>{};
+  final _areasChanged = StreamController<void>.broadcast();
+
+  @override
+  Stream<List<Area>> watchAreas(String restaurantId) async* {
+    yield areas[restaurantId] ?? const [];
+    yield* _areasChanged.stream.map((_) => areas[restaurantId] ?? const []);
+  }
+
+  @override
+  Future<void> saveAreas(String restaurantId, List<Area> saved) async {
+    final ids = {for (final area in saved) area.id};
+    areas[restaurantId] = [
+      for (final area in areas[restaurantId] ?? const <Area>[])
+        if (!ids.contains(area.id)) area,
+      ...saved,
+    ];
+    _areasChanged.add(null);
+  }
+
+  @override
+  Future<void> deleteArea(String restaurantId, String areaId) async {
+    areas[restaurantId] = [
+      for (final area in areas[restaurantId] ?? const <Area>[])
+        if (area.id != areaId) area,
+    ];
+    _areasChanged.add(null);
+  }
+
+  @override
+  Stream<List<StockTransfer>> watchTransfers(String restaurantId) async* {
+    List<StockTransfer> own() => [
+          for (final transfer in transfers.values)
+            if ([transfer.fromVenueId, transfer.toVenueId]
+                .contains(restaurantId))
+              transfer,
+        ];
+    yield own();
+    yield* _transfersChanged.stream.map((_) => own());
+  }
+
+  final Map<String, StockRequest> requests = {};
+
+  void saveRequest(StockRequest request) {
+    requests[request.id] = request;
+    _transfersChanged.add(null);
+  }
+
+  @override
+  Stream<List<StockRequest>> watchRequests(String restaurantId) async* {
+    List<StockRequest> own() => [
+          for (final request in requests.values)
+            if ([request.fromVenueId, request.toVenueId].contains(restaurantId))
+              request,
+        ];
+    yield own();
+    yield* _transfersChanged.stream.map((_) => own());
+  }
+
+  @override
+  Future<void> createRequest(StockRequest request) async =>
+      saveRequest(request);
+
+  @override
+  Future<void> closeRequest(StockRequest request) async => saveRequest(request);
+
+  Object? companyStockError;
+
+  @override
+  Future<Map<String, List<InventoryItem>>> getCompanyStock(
+      String restaurantId, List<String> venueIds) async {
+    if (companyStockError case final error?) throw error;
+    return {
+      for (final id in venueIds) id: [...?inventory[id]?.values],
+    };
+  }
+
+  void _saveTransfer(StockTransfer transfer, ActivityLogEntry? log) {
+    transfers[transfer.id] = transfer;
+    if (log != null) logs.add(log);
+    _transfersChanged.add(null);
+  }
+
+  @override
+  Future<void> sendTransfer(StockTransfer transfer,
+      {StockRequest? request,
+      required Map<String, dynamic> itemChanges,
+      Map<String, dynamic> costs = const {},
+      ActivityLogEntry? log}) async {
+    await patchInventoryItem(transfer.itemId, transfer.fromVenueId, itemChanges,
+        quantityDelta: -transfer.quantity);
+    if (costs.isNotEmpty) itemCosts[transfer.id] = costs;
+    if (request != null) requests[request.id] = request;
+    _saveTransfer(transfer, log);
+  }
+
+  @override
+  Future<Map<String, dynamic>?> getTransferCosts(
+          StockTransfer transfer) async =>
+      itemCosts[transfer.id];
+
+  @override
+  Future<void> receiveTransfer(StockTransfer transfer,
+      {StockTransfer? returning,
+      InventoryItem? created,
+      String? itemId,
+      Map<String, dynamic> itemChanges = const {},
+      ActivityLogEntry? log}) async {
+    if (created != null) {
+      await createInventoryItem(created, transfer.toVenueId);
+    } else if (itemId != null) {
+      await patchInventoryItem(itemId, transfer.toVenueId, itemChanges,
+          quantityDelta: transfer.kept);
+    }
+    if (returning != null) transfers[returning.id] = returning;
+    _saveTransfer(transfer, log);
+  }
+
+  @override
+  Future<void> cancelTransfer(StockTransfer transfer,
+      {InventoryItem? restored,
+      Map<String, dynamic> itemChanges = const {},
+      ActivityLogEntry? log}) async {
+    if (restored != null) {
+      await createInventoryItem(restored, transfer.fromVenueId);
+    } else {
+      await patchInventoryItem(
+          transfer.itemId, transfer.fromVenueId, itemChanges,
+          quantityDelta: transfer.quantity);
+    }
+    _saveTransfer(transfer, log);
   }
 
   Object? countError;
@@ -454,7 +808,10 @@ class FakeFirestoreService implements FirestoreService {
 
   @override
   Future<void> completeCleaningTask(String taskId, String restaurantId,
-      {required Timestamp completedAt, required String completedBy}) async {
+      {required Timestamp completedAt,
+      required String completedBy,
+      ActivityLogEntry? log}) async {
+    if (log != null) logs.add(log);
     cleaningTasks[restaurantId]?.update(
       taskId,
       (task) => task.copyWith(
@@ -470,6 +827,17 @@ class FakeFirestoreService implements FirestoreService {
   @override
   Future<void> logActivity(ActivityLogEntry logEntry) async {
     logs.add(logEntry);
+  }
+
+  @override
+  Stream<List<ActivityLogEntry>> watchActivity(
+    String restaurantId, {
+    required DateTime since,
+    required int limit,
+  }) async* {
+    final all =
+        await getActivityLogs(restaurantId: restaurantId, startDate: since);
+    yield all.take(limit).toList();
   }
 
   @override
@@ -494,6 +862,19 @@ class FakeFirestoreService implements FirestoreService {
     String contentType = 'image/jpeg',
   }) async =>
       'https://example.com/$path';
+
+  final Map<String, MonthlyClosure> closures = {};
+
+  @override
+  Future<void> saveMonthlyClosure(
+      String restaurantId, MonthlyClosure closure) async {
+    closures['$restaurantId/${closure.id}'] = closure;
+  }
+
+  @override
+  Future<MonthlyClosure?> getMonthlyClosure(String restaurantId, DateTime month,
+          {required bool withCosts}) async =>
+      closures['$restaurantId/${MonthlyClosure.idOf(month)}'];
 }
 
 InventoryItem _makeItem({
@@ -525,7 +906,7 @@ void main() {
   group('ProductLookupService & ExternalProduct', () {
     test('prioriza nombre en español y limpia categoría', () async {
       final mockClient = MockClient((request) async {
-        expect(request.headers['User-Agent'], contains('MiDespensaApp'));
+        expect(request.headers['User-Agent'], contains('KartaCoreApp'));
         return http.Response(
           json.encode({
             'status': 1,
@@ -578,6 +959,39 @@ void main() {
       auth.dispose();
     });
 
+    test('en la web vuelve al último local usado', () async {
+      SharedPreferences.setMockInitialValues({});
+      final user = AppUser(
+          uid: 'u1', role: UserRole.viewer, assignedRestaurants: ['a', 'b']);
+      for (final id in ['a', 'b']) {
+        firestore.restaurants[id] = Restaurant(
+            id: id,
+            name: id,
+            address: 'x',
+            ownerId: 'u1',
+            assignedUsers: ['u1'],
+            userRoles: {'u1': UserRole.owner.toString()});
+      }
+      Future<AppConfigProvider> enter({required bool remembers}) async {
+        final config =
+            AppConfigProvider(auth, firestore, remembersVenue: remembers);
+        addTearDown(config.dispose);
+        await config.syncAfterAuth(user);
+        return config;
+      }
+
+      final first = await enter(remembers: true);
+      expect(first.selectedRestaurant?.id, 'a');
+      await first.setSelectedRestaurant(firestore.restaurants['b']);
+      await pumpEventQueue();
+      expect((await enter(remembers: true)).selectedRestaurant?.id, 'b');
+      expect((await enter(remembers: false)).selectedRestaurant?.id, 'a');
+
+      // Si ya no tiene acceso, abre el primero.
+      firestore.restaurants.remove('b');
+      expect((await enter(remembers: true)).selectedRestaurant?.id, 'a');
+    });
+
     test('usuario recién registrado (viewer) puede crear restaurante',
         () async {
       final newUser = AppUser(
@@ -592,7 +1006,8 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 20));
 
       expect(config.currentUser?.uid, 'u1');
-      expect(config.canCreateRestaurant, isTrue);
+      expect(config.canCreateRestaurant, isFalse);
+      expect(config.canCreateCompany, isTrue);
     });
 
     test('bloquea acceso hasta verificar correo y desbloquea al confirmar',
@@ -635,7 +1050,6 @@ void main() {
           'u-emp': UserRole.employee.toString(),
           'u-view': UserRole.viewer.toString(),
         },
-        joinCode: 'JOIN01',
         locationsInitialized: true,
       );
       firestore.restaurants['r1'] = res;
@@ -699,7 +1113,6 @@ void main() {
           'u-owner': UserRole.owner.toString(),
           'u-worker': UserRole.employee.toString(),
         },
-        joinCode: 'CODE11',
       );
 
       auth.emitUser(owner);
@@ -716,53 +1129,21 @@ void main() {
           isFalse);
     });
 
-    test('joinRestaurantByCode preserva locationsInitialized y agrega miembro',
-        () async {
-      final user = AppUser(
-          uid: 'u2',
-          email: 'u2@test.com',
-          role: UserRole.viewer,
-          assignedRestaurants: []);
-      firestore.users['u2'] = user;
-      firestore.restaurants['r1'] = Restaurant(
-        id: 'r1',
-        name: 'Resto 1',
-        address: 'Dir 1',
-        ownerId: 'u-owner',
-        assignedUsers: ['u-owner'],
-        userRoles: {'u-owner': UserRole.owner.toString()},
-        joinCode: 'XYZ999',
-        locationsInitialized: true,
-      );
-
-      auth.emitUser(user);
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-
-      await config.joinRestaurantByCode('xyz999');
-
-      expect(config.selectedRestaurant?.id, 'r1');
-      expect(config.selectedRestaurant?.locationsInitialized, isTrue);
-      expect(firestore.restaurants['r1']!.assignedUsers, contains('u2'));
-    });
-
-    group('sesión y códigos de ingreso', () {
-      Restaurant venue(String id, List<String> members, String code) =>
-          Restaurant(
+    group('sesión y locales', () {
+      Restaurant venue(String id, List<String> members) => Restaurant(
             id: id,
             name: id,
             address: 'Dir',
             ownerId: 'u-owner',
             assignedUsers: members,
             userRoles: {'u-owner': UserRole.owner.toString()},
-            joinCode: code,
           );
       AppUser user(String uid, List<String> ids) =>
           AppUser(uid: uid, role: UserRole.viewer, assignedRestaurants: ids);
 
       test('ignora locales del perfil de los que fue revocado', () async {
-        firestore.restaurants['r1'] = venue('r1', ['u-owner'], 'AAAA1111');
-        firestore.restaurants['r2'] =
-            venue('r2', ['u-owner', 'u2'], 'BBBB2222');
+        firestore.restaurants['r1'] = venue('r1', ['u-owner']);
+        firestore.restaurants['r2'] = venue('r2', ['u-owner', 'u2']);
 
         await config.syncAfterAuth(user('u2', ['r1', 'r2']));
 
@@ -772,8 +1153,7 @@ void main() {
 
       test('carga los locales recién cuando se verifica el correo', () async {
         auth.emailVerified = false;
-        firestore.restaurants['r1'] =
-            venue('r1', ['u-owner', 'u2'], 'AAAA1111');
+        firestore.restaurants['r1'] = venue('r1', ['u-owner', 'u2']);
         await config.syncAfterAuth(user('u2', ['r1']));
         expect(config.selectedRestaurant, isNull);
 
@@ -781,37 +1161,268 @@ void main() {
         await config.checkEmailVerified();
         expect(config.selectedRestaurant?.id, 'r1');
       });
+    });
 
-      test('al unirse por código siempre entra como observador', () async {
-        firestore.restaurants['r1'] = venue('r1', ['u-owner'], 'AAAA1111');
-        await config.syncAfterAuth(user('u2', []));
+    group('empresa e invitaciones', () {
+      AppUser person(String uid) => AppUser(
+          uid: uid,
+          email: '$uid@test.com',
+          role: UserRole.viewer,
+          assignedRestaurants: const []);
 
-        await config.joinRestaurantByCode(' aaaa1111 ');
+      InventoryItem stockOf(String name, String productId) => InventoryItem(
+            id: name,
+            productId: productId,
+            productName: name,
+            productUnit: 'u',
+            quantity: 4,
+            inventoryUnit: 'u',
+            minimumStockLevel: 0,
+            onShoppingList: false,
+            lastUpdated: Timestamp.now(),
+          );
 
-        expect(config.roleForRestaurant('r1'), UserRole.viewer);
-        expect(config.currentUser?.assignedRestaurants, ['r1']);
-        await expectLater(
-            config.joinRestaurantByCode('AAAA1111'), throwsException);
-      });
-
-      test('rechaza códigos inexistentes o con formato inválido', () async {
-        await config.syncAfterAuth(user('u2', []));
-        for (final code in ['ZZZZ9999', 'a/b', '']) {
-          await expectLater(config.joinRestaurantByCode(code), throwsException);
+      /// `jefe` es ADMIN de c1, con los locales de [ids].
+      Future<void> startCompany(List<String> ids) async {
+        await config.syncAfterAuth(person('jefe'));
+        await config.createCompany(' Grupo ');
+        for (final id in ids) {
+          await config.createVenue('c1', name: id, address: 'Dir');
         }
-        expect(config.isLoading, isFalse);
+      }
+
+      String idOf(String name) => firestore.restaurants.values
+          .firstWhere((venue) => venue.name == name)
+          .id;
+
+      test('quien crea la empresa ya es ADMIN aunque no tenga locales',
+          () async {
+        await config.syncAfterAuth(person('jefe'));
+        await config.createCompany('Grupo');
+
+        expect(config.venues, isEmpty);
+        expect(config.currentRole, UserRole.admin);
+        expect(config.canCreateRestaurant, isTrue);
       });
 
-      test('el dueño regenera un código de 8 caracteres', () async {
-        firestore.restaurants['r1'] = venue('r1', ['u-owner'], 'AAAA1111');
-        await config.syncAfterAuth(user('u-owner', ['r1']));
+      test('quien empieza de cero crea su empresa y sus locales', () async {
+        await startCompany(['Hotel', 'Bar']);
 
-        final code = await config.regenerateJoinCode('r1');
+        expect(config.companies.single.name, 'Grupo');
+        expect(config.canCreateCompany, isFalse);
+        expect(config.selectedRestaurant?.name, 'Bar');
+        expect(config.venues.map((v) => v.name), ['Bar', 'Hotel']);
+        final venue = firestore.restaurants[idOf('Hotel')]!;
+        expect(venue.companyId, 'c1');
+        expect(venue.assignedUsers, isEmpty);
+        // Manda en todos, no solo en el que tiene abierto.
+        for (final id in config.venues.map((v) => v.id)) {
+          expect(config.roleForRestaurant(id), UserRole.admin);
+          expect(config.canManageStaff(id), isTrue);
+          expect(config.canAdjustStock(id), isTrue);
+        }
+      });
 
-        expect(code, matches(RegExp(r'^[A-Z0-9]{8}$')));
-        expect(firestore.restaurants['r1']!.joinCode, code);
-        expect(config.selectedRestaurant?.joinCode, code);
-        expect(firestore.accessSyncs, contains(('u-owner', 'r1', true)));
+      test('el dueño de locales sin empresa la crea con ellos adentro',
+          () async {
+        for (final (id, owner) in [
+          ('r1', 'jefe'),
+          ('r2', 'jefe'),
+          ('r3', 'z')
+        ]) {
+          firestore.restaurants[id] = Restaurant(
+            id: id,
+            name: id,
+            address: 'Dir',
+            ownerId: owner,
+            assignedUsers: {owner, 'jefe', 'ana'}.toList(),
+            userRoles: {'ana': UserRole.employee.toString()},
+          );
+        }
+        // Quien solo trabaja ahí no puede.
+        await config.syncAfterAuth(person('ana'));
+        expect(config.canCreateCompany, isFalse);
+
+        await config.syncAfterAuth(person('jefe'));
+        await config.createCompany('EngelGroup');
+
+        expect(config.canCreateCompany, isFalse);
+        expect(config.selectedRestaurant?.id, 'r1');
+        expect(config.invitableVenues.map((v) => v.id), ['r1', 'r2']);
+        expect(config.roleForRestaurant('r2'), UserRole.admin);
+        expect(firestore.restaurants['r1']!.assignedUsers, ['ana']);
+        // El de otra persona no se toca.
+        expect(firestore.restaurants['r3']!.companyId, isNull);
+      });
+
+      test('una persona entra con un rol distinto en cada local', () async {
+        await startCompany(['Hotel', 'Bar']);
+        await config.invite(' Ana@Test.com ', roles: {
+          idOf('Hotel'): UserRole.restaurantManager,
+          idOf('Bar'): UserRole.employee,
+        });
+
+        await config.syncAfterAuth(person('ana'));
+        expect(config.venues, isEmpty);
+        expect(config.pendingInvites, hasLength(2));
+        for (final invite in config.pendingInvites) {
+          await config.acceptInvite(invite);
+        }
+
+        expect(config.pendingInvites, isEmpty);
+        expect(firestore.invites, isEmpty);
+        expect(config.canManageRestaurant(idOf('Hotel')), isTrue);
+        expect(config.canManageStaff(idOf('Hotel')), isFalse);
+        expect(config.canManageRestaurant(idOf('Bar')), isFalse);
+        expect(config.canAdjustStock(idOf('Bar')), isTrue);
+        expect(config.canCreateRestaurant, isFalse);
+        expect(config.canCreateCompany, isFalse);
+        // Un gerente invita solo a donde es gerente.
+        expect(config.invitableVenues.map((v) => v.name), ['Hotel']);
+        await expectLater(
+            config.invite('x@test.com', roles: {idOf('Bar'): UserRole.viewer}),
+            throwsException);
+      });
+
+      test('los locales comparten el catálogo; cada uno tiene su stock',
+          () async {
+        await startCompany(['Hotel', 'Bar']);
+        final hotel = idOf('Hotel');
+        final bar = idOf('Bar');
+        final inventory = InventoryManagementProvider(firestore);
+        await inventory.addInventoryItem(stockOf('Plato', 'p1'), hotel,
+            product:
+                Product(id: 'p1', name: 'Plato', unit: 'u', isArchived: false));
+
+        final catalog = ProductCatalogProvider(firestore);
+        await catalog.loadProducts(bar);
+        expect(catalog.productNamed(' PLATO ')?.id, 'p1');
+        expect(await firestore.getInventoryItemsByRestaurant(bar), isEmpty);
+      });
+
+      test('anota en la empresa el local donde tiene más permisos', () async {
+        await startCompany(['Bar', 'Hotel']);
+        expect(firestore.companyAccess, isEmpty);
+        await config.invite('ana@test.com', roles: {
+          idOf('Bar'): UserRole.employee,
+          idOf('Hotel'): UserRole.restaurantManager,
+        });
+        await config.syncAfterAuth(person('ana'));
+        for (final invite in config.pendingInvites) {
+          await config.acceptInvite(invite);
+        }
+        expect(firestore.companyAccess, {'c1/ana': idOf('Hotel')});
+      });
+
+      test('un ADMIN invitado ve toda la empresa y se lo puede quitar',
+          () async {
+        await startCompany(['Hotel']);
+        await config.invite('ana@test.com', adminOf: 'c1');
+
+        await config.syncAfterAuth(person('ana'));
+        await config.acceptInvite(config.pendingInvites.single);
+        expect(config.selectedRestaurant?.name, 'Hotel');
+        expect(config.canCreateRestaurant, isTrue);
+        await expectLater(
+            config.removeCompanyAdmin('ana', 'c1'), throwsException);
+
+        await config.syncAfterAuth(person('jefe'));
+        await config.removeCompanyAdmin('ana', 'c1');
+        expect(config.companies.single.admins.map((a) => a.uid), ['jefe']);
+        await config.syncAfterAuth(person('ana'));
+        expect(config.venues, isEmpty);
+        expect(config.selectedRestaurant, isNull);
+      });
+
+      test('no invita a quien ya entró ni a correos inválidos', () async {
+        await startCompany(['Hotel']);
+        final roles = {idOf('Hotel'): UserRole.viewer};
+        for (final email in ['', 'ana', 'a/b@test.com', 'a b@test.com']) {
+          await expectLater(
+              config.invite(email, roles: roles), throwsException);
+        }
+        await expectLater(config.invite('ana@test.com'), throwsException);
+        await expectLater(config.invite('JEFE@test.com', roles: roles),
+            throwsA(isA<AlreadyMemberException>()));
+        await expectLater(config.invite('jefe@test.com', adminOf: 'c1'),
+            throwsA(isA<AlreadyMemberException>()));
+        expect(firestore.invites, isEmpty);
+      });
+
+      group('dos empresas que no se conocen', () {
+        Restaurant venueOf(String id, String companyId) => Restaurant(
+              id: id,
+              name: id,
+              address: '',
+              ownerId: '',
+              companyId: companyId,
+              assignedUsers: const [],
+              userRoles: const {},
+            );
+        Company companyOf(String id, List<String> admins) => Company(
+            id: id, name: id, admins: [for (final uid in admins) person(uid)]);
+
+        test('cada ADMIN ve solo la suya', () async {
+          firestore.companies['ca'] = companyOf('ca', ['alberto']);
+          firestore.companies['co'] = companyOf('co', ['orlando']);
+          firestore.restaurants['hotel'] = venueOf('hotel', 'ca');
+          firestore.restaurants['bar'] = venueOf('bar', 'co');
+
+          await config.syncAfterAuth(person('alberto'));
+          expect(config.venues.map((v) => v.id), ['hotel']);
+          expect(config.companies.map((c) => c.id), ['ca']);
+
+          await config.syncAfterAuth(person('orlando'));
+          expect(config.venues.map((v) => v.id), ['bar']);
+          expect(config.companies.map((c) => c.id), ['co']);
+        });
+
+        test('no se acepta la invitación de otra empresa', () async {
+          firestore.companies['ca'] = companyOf('ca', ['alberto']);
+          firestore.companies['co'] = companyOf('co', ['orlando']);
+          firestore.restaurants['hotel'] = venueOf('hotel', 'ca');
+          firestore.restaurants['bar'] = venueOf('bar', 'co');
+          await config.syncAfterAuth(person('orlando'));
+          await config.invite('alberto@test.com', adminOf: 'co');
+          await config
+              .invite('alberto@test.com', roles: {'bar': UserRole.employee});
+
+          await config.syncAfterAuth(person('alberto'));
+          expect(config.pendingInvites, hasLength(2));
+          for (final invite in config.pendingInvites) {
+            await expectLater(config.acceptInvite(invite),
+                throwsA(isA<OtherCompanyException>()));
+          }
+          expect(config.venues.map((v) => v.id), ['hotel']);
+          expect(firestore.restaurants['bar']!.assignedUsers, isEmpty);
+        });
+
+        test('si un correo ya quedó en dos, solo se abre una', () async {
+          firestore.companies['ca'] = companyOf('ca', ['alberto']);
+          firestore.companies['co'] = companyOf('co', ['alberto']);
+          firestore.restaurants['hotel'] = venueOf('hotel', 'ca');
+          firestore.restaurants['bar'] = venueOf('bar', 'co');
+
+          await config.syncAfterAuth(person('alberto'));
+
+          expect(config.companies, hasLength(1));
+          expect(config.venues, hasLength(1));
+          expect(
+              config.selectedRestaurant?.companyId, config.companies.single.id);
+        });
+      });
+
+      test('rechazar una invitación la borra sin dar acceso', () async {
+        await startCompany(['Hotel']);
+        await config
+            .invite('ana@test.com', roles: {idOf('Hotel'): UserRole.viewer});
+        await config.syncAfterAuth(person('ana'));
+
+        await config.declineInvite(config.pendingInvites.single);
+
+        expect(config.pendingInvites, isEmpty);
+        expect(firestore.invites, isEmpty);
+        expect(firestore.restaurants[idOf('Hotel')]!.assignedUsers, isEmpty);
       });
     });
 
@@ -842,7 +1453,6 @@ void main() {
         ownerId: 'u-owner',
         assignedUsers: ['u-owner'],
         userRoles: {'u-owner': UserRole.owner.toString()},
-        joinCode: 'AAA111',
       );
       firestore.restaurants['r2'] = Restaurant(
         id: 'r2',
@@ -851,7 +1461,6 @@ void main() {
         ownerId: 'u-owner',
         assignedUsers: ['u-owner'],
         userRoles: {'u-owner': UserRole.owner.toString()},
-        joinCode: 'BBB222',
       );
 
       auth.emitUser(owner);
@@ -979,6 +1588,50 @@ void main() {
         expect(firestore.logs, hasLength(logs));
       });
 
+      group('al volver a haber deja de estar agotado', () {
+        for (final (how, refill) in <(String, Future<void> Function())>[
+          (
+            'contando',
+            () => provider.applyStockTake(
+                restaurantId: 'r1',
+                countedQuantities: {seen.id: 8},
+                userEmail: 'a')
+          ),
+          (
+            'con el botón +',
+            () => provider.adjustInventoryQuantity(seen, 'r1', 8, 'a')
+          ),
+          (
+            'escribiendo la cantidad',
+            () => provider.updateInventoryQuantity(seen.id, 'r1', 8, 'a')
+          ),
+          (
+            'desde la ficha',
+            () => provider.updateInventoryItem(
+                stored().copyWith(quantity: 8), 'r1',
+                original: stored())
+          ),
+        ]) {
+          test(how, () async {
+            await provider.adjustInventoryQuantity(seen, 'r1', -10, 'a');
+            expect(stored().isOutOfService86, isTrue);
+            await refill();
+            expect(stored().quantity, 8);
+            expect(stored().isOutOfService86, isFalse);
+          });
+        }
+
+        test('lo marcado a mano con stock sigue marcado', () async {
+          await provider.toggleOutOfService86(
+              item: seen, restaurantId: 'r1', is86: true);
+          await provider.applyStockTake(
+              restaurantId: 'r1',
+              countedQuantities: {seen.id: 8},
+              userEmail: 'a');
+          expect(stored().isOutOfService86, isTrue);
+        });
+      });
+
       test('con sincronización activa no cuenta dos veces', () async {
         provider.startWatchingInventory('r1');
         await pumpEventQueue();
@@ -988,14 +1641,68 @@ void main() {
         expect(stored().quantity, 7);
       });
 
-      test('un conteo sin escribir confirma el stock sin pisarlo', () async {
-        await elsewhere({'quantity': 15.0});
-        await provider.applyStockTake(
+      test('al recibir, manda el vencimiento de lo que todavía queda',
+          () async {
+        final soon = DateTime(2030, 1, 2);
+        final later = DateTime(2030, 1, 20);
+        InventoryItem item(double quantity, DateTime? expiry) =>
+            InventoryItem.fromMap({
+              ...seen.toMap(),
+              'quantity': quantity,
+              'expiryDate': expiry == null ? null : Timestamp.fromDate(expiry),
+            }, 'i1');
+        DateTime? after(
+                double quantity, DateTime? expiry, DateTime? arriving) =>
+            expiryAfterReceipt(item(quantity, expiry), arriving)?.toDate();
+
+        expect(after(2, soon, later), soon);
+        expect(after(2, later, soon), soon);
+        expect(after(0, soon, later), later);
+        expect(after(2, null, later), later);
+        expect(after(2, soon, null), soon);
+
+        await elsewhere({'expiryDate': Timestamp.fromDate(soon)});
+        await provider.receivePurchaseItem(
+            item: item(10, soon),
             restaurantId: 'r1',
-            countedQuantities: {'i1': null},
+            receivedOrderQty: 2,
+            newExpiryDate: later,
+            clearFromShoppingList: true,
             userEmail: 'a');
-        expect(stored().quantity, 15);
-        expect(stored().lastStockTakeDate, isNotNull);
+        expect(stored().expiryDate?.toDate(), soon);
+      });
+
+      test('la falla no pisa la ficha y se va al reparar', () async {
+        await elsewhere({'technicalNotes': 'Service en marzo'});
+        Future<void> change(EquipmentStatus status, String notes) =>
+            provider.updateEquipmentStatus(
+                item: stored(),
+                restaurantId: 'r1',
+                status: status,
+                userEmail: 'a',
+                issueNotes: notes);
+
+        await change(EquipmentStatus.maintenance, 'No enciende');
+        expect(stored().technicalNotes, 'Service en marzo');
+        expect(HospitalityPresets.equipmentNotes(stored(), 'es'),
+            'Falla: No enciende\nService en marzo');
+        await change(EquipmentStatus.maintenance, '');
+        expect(stored().issueNotes, 'No enciende');
+
+        await change(EquipmentStatus.available, 'Cambio de cable');
+        expect(stored().issueNotes, isNull);
+        expect(stored().technicalNotes, 'Service en marzo');
+        expect(firestore.logs.last.details['notes'], 'Cambio de cable');
+      });
+
+      test('la botella abierta se cuenta sobre las cerradas', () {
+        const at = InventoryItemActions.withOpenBottleAt;
+        expect(at(12, 1), 12);
+        expect(at(12, 0.5), 11.5);
+        expect(at(3.5, 0.5), 3.5);
+        expect(at(3.5, 0.25), 3.25);
+        expect(at(3.5, 1), 4);
+        expect(at(0, 0.75), 0.75);
       });
 
       test('al cambiar de local no quedan los artículos del anterior',
@@ -1024,8 +1731,20 @@ void main() {
         () async {
       await provider.addLocation('heladera', 'r1', null);
       final added = await provider.seedDefaultLocations('r1');
-      expect(added, kDefaultLocationNames.length - 1);
-      expect(provider.locations.length, kDefaultLocationNames.length);
+      expect(added, kDefaultLocationSpecs.length - 1);
+      expect(provider.locations.length, kDefaultLocationSpecs.length);
+    });
+
+    test('las ubicaciones sugeridas van en el idioma y no se repiten en otro',
+        () async {
+      final before = Intl.defaultLocale;
+      addTearDown(() => Intl.defaultLocale = before);
+      Intl.defaultLocale = 'de';
+      await provider.seedDefaultLocations('r1');
+      expect(provider.locations.map((l) => l.name),
+          containsAll(['Kühlschrank', 'Trockenlager', 'Küche']));
+      Intl.defaultLocale = 'fr';
+      expect(await provider.seedDefaultLocations('r1'), 0);
     });
   });
 
@@ -1222,9 +1941,27 @@ void main() {
       expect(provider.cleaningTasks.first.isDoneAt(DateTime.now()), isFalse);
 
       await provider.completeCleaningTask(
-          provider.cleaningTasks.first, 'María (Limpieza)');
+          provider.cleaningTasks.first, 'María (Limpieza)',
+          userEmail: 'maria@test.com', userId: 'm');
       expect(provider.cleaningTasks.first.isDoneAt(DateTime.now()), isTrue);
       expect(provider.cleaningTasks.first.lastCompletedBy, 'María (Limpieza)');
+
+      // Repetirla no borra la vez anterior.
+      await provider.completeCleaningTask(provider.cleaningTasks.first, 'Leo',
+          userEmail: 'leo@test.com', userId: 'l');
+      final done =
+          firestore.logs.where((l) => l.eventType == 'CLEANING_DONE').toList();
+      expect([for (final log in done) log.details['completedBy']],
+          ['María (Limpieza)', 'Leo']);
+      expect(done.first.userId, 'm');
+      final movement = Movement(
+          date: null,
+          type: done.first.eventType,
+          product: '',
+          user: '',
+          details: done.first.details);
+      expect(movement.describe('es'), startsWith('Hecha por María (Limpieza)'));
+      expect(Movement.typeLabel(movement.type, 'es'), 'Limpieza');
     });
 
     test(
@@ -1272,6 +2009,9 @@ void main() {
       // Términos legítimamente idénticos al español en ciertos idiomas.
       const allowedShared = {
         'app_name',
+        'area_bar',
+        'order_complete',
+        'order_note_line',
         'version_footer',
         'pdf_col_temp',
         'pdf_not_available',
@@ -1387,6 +2127,7 @@ void main() {
       firestore.users['u-demo'] = user;
       await config.syncAfterAuth(user);
 
+      await config.createCompany('Demo');
       final demoRes = await DemoSeedService.createDemoRestaurant(
         appConfig: config,
         firestore: firestore,

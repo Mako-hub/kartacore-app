@@ -24,16 +24,64 @@
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="Mi Despensa">
-  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <meta name="apple-mobile-web-app-title" content="KartaCore">
+  <link rel="apple-touch-icon" href="icons/Icon-192-2.png">
 
   <!-- Favicon -->
-  <link rel="icon" type="image/png" href="favicon.png"/>
+  <link rel="icon" type="image/png" href="favicon_2.png"/>
 
-  <title>Mi Despensa · Consola de gestión</title>
+  <title>KartaCore · Consola de gestión</title>
   <link rel="manifest" href="manifest.json">
+
+  <!-- Lo que se ve mientras baja la app. -->
+  <style>
+    body { margin: 0; background: #E9E7E0; }
+    #loading {
+      position: fixed; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 22px;
+      color: #181713; font: 600 26px Inter, system-ui, sans-serif;
+    }
+    #loading img { width: 92px; height: 92px; border-radius: 26px; }
+    #loading i {
+      width: 24px; height: 24px; margin-top: 10px; border-radius: 50%;
+      border: 2.5px solid #D4CFC2; border-top-color: #9A4C08;
+      animation: turn 0.9s linear infinite;
+    }
+    #loading .karta { font-weight: 500; }
+    #loading .core { color: #D8882A; font-weight: 700; }
+    @keyframes turn { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) {
+      #loading i { animation-duration: 4s; }
+    }
+    @media (prefers-color-scheme: dark) {
+      body { background: #080704; }
+      #loading { color: #F6F1E6; }
+      #loading i { border-color: #3A3527; border-top-color: #FFB000; }
+    }
+  </style>
 </head>
 <body>
+  <div id="loading" role="status">
+    <img src="icons/Icon-192-2.png" alt="">
+    <span><span class="karta">Karta</span><span class="core">Core</span></span>
+    <i></i>
+  </div>
+  <script>
+    // Un archivo soltado fuera de lugar no se abre ni se descarga. Donde sí se
+    // puede soltar, la pantalla lo habilita después.
+    for (const type of ['dragover', 'drop']) {
+      window.addEventListener(type, (event) => {
+        if (!event.dataTransfer || !event.dataTransfer.types.includes('Files')) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'none';
+      });
+    }
+  </script>
+  <script>
+    window.addEventListener('flutter-first-frame', () => {
+      document.getElementById('loading')?.remove();
+    }, { once: true });
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

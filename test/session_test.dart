@@ -9,6 +9,8 @@ import 'package:mi_despensa_app/providers/reporting_provider.dart';
 import 'package:mi_despensa_app/providers/theme_provider.dart';
 import 'package:mi_despensa_app/screens/settings/settings_screen.dart';
 import 'package:mi_despensa_app/services/firebase_reporting_service.dart';
+import 'package:mi_despensa_app/services/firestore_service.dart';
+import 'package:mi_despensa_app/utils/session.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -40,7 +42,6 @@ void main() {
       ownerId: 'u',
       assignedUsers: ['u'],
       userRoles: {},
-      joinCode: 'AAAA1111',
     );
     config = AppConfigProvider(auth, firestore);
     inventory = InventoryManagementProvider(firestore);
@@ -93,5 +94,65 @@ void main() {
     expect(config.currentUser, isNotNull);
     expect(inventory.inventoryItems, isNotEmpty);
     expect(inventory.stockCountDraft, isNotEmpty);
+  });
+
+  group('en la web', () {
+    late FakeFirestoreService firestore;
+    late int reloads;
+
+    Future<void> close(WidgetTester tester, FakeAuthService auth) async {
+      SharedPreferences.setMockInitialValues({});
+      reloads = 0;
+      config = AppConfigProvider(auth, firestore);
+      await config.syncAfterAuth(
+          AppUser(uid: 'u', role: UserRole.viewer, assignedRestaurants: []));
+      await tester.pumpWidget(MultiProvider(
+        providers: [
+          Provider<FirestoreService>.value(value: firestore),
+          ChangeNotifierProvider.value(value: config),
+          ChangeNotifierProvider(
+              create: (_) => InventoryManagementProvider(firestore)),
+          ChangeNotifierProvider(
+              create: (_) => ProductCatalogProvider(firestore)),
+          ChangeNotifierProvider(
+              create: (_) =>
+                  ReportingProvider(FirebaseReportingService(firestore))),
+        ],
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => closeSession(context,
+                  forgetsDevice: true, reload: () => reloads++),
+              child: const Text('salir'),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('salir'));
+      await tester.pumpAndSettle();
+    }
+
+    setUp(() => firestore = FakeFirestoreService());
+
+    testWidgets('salir borra la copia del navegador', (tester) async {
+      await close(tester, FakeAuthService());
+      expect(config.currentUser, isNull);
+      expect(firestore.localDataCleared, 1);
+      expect(reloads, 1);
+    });
+
+    testWidgets('con cambios sin enviar no los pierde', (tester) async {
+      firestore.unsentWrites = true;
+      await close(tester, FakeAuthService());
+      expect(config.currentUser, isNull);
+      expect(firestore.localDataCleared, 0);
+      expect(reloads, 0);
+    });
+
+    testWidgets('si no se pudo salir no borra nada', (tester) async {
+      await close(tester, _OfflineAuthService());
+      expect(config.currentUser, isNotNull);
+      expect(firestore.localDataCleared, 0);
+    });
   });
 }

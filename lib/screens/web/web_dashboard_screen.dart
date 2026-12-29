@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mi_despensa_app/l10n/app_strings.dart';
 import 'package:mi_despensa_app/models/data_models.dart';
 import 'package:mi_despensa_app/providers/app_config_provider.dart';
@@ -11,16 +14,23 @@ import 'package:mi_despensa_app/providers/theme_provider.dart';
 import 'package:mi_despensa_app/screens/inventory/inventory_list_screen.dart';
 import 'package:mi_despensa_app/screens/menus/weekly_menus_screen.dart';
 import 'package:mi_despensa_app/screens/reports/executive_dashboard_screen.dart';
+import 'package:mi_despensa_app/screens/web/web_board.dart';
+import 'package:mi_despensa_app/screens/web/web_company_screen.dart';
 import 'package:mi_despensa_app/screens/web/web_inventory_screen.dart';
+import 'package:mi_despensa_app/screens/web/web_monthly_closure_screen.dart';
 import 'package:mi_despensa_app/screens/web/web_operations_screen.dart';
 import 'package:mi_despensa_app/screens/web/web_purchases_screen.dart';
 import 'package:mi_despensa_app/screens/web/web_reports_screen.dart';
 import 'package:mi_despensa_app/screens/web/web_settings_form.dart';
 import 'package:mi_despensa_app/screens/web/web_settings_screen.dart';
 import 'package:mi_despensa_app/screens/web/web_ui.dart';
+import 'package:mi_despensa_app/screens/web/web_venue_menu.dart';
 import 'package:mi_despensa_app/theme/web_theme.dart';
+import 'package:mi_despensa_app/utils/board.dart';
+import 'package:mi_despensa_app/utils/browser_page.dart';
 import 'package:mi_despensa_app/utils/inventory_query.dart';
 import 'package:mi_despensa_app/widgets/account_dialogs.dart';
+import 'package:mi_despensa_app/widgets/karta_core_mark.dart';
 
 /// Consola administrativa unificada para navegador.
 class WebDashboardScreen extends StatefulWidget {
@@ -32,33 +42,104 @@ class WebDashboardScreen extends StatefulWidget {
 
 class _WebDashboardScreenState extends State<WebDashboardScreen> {
   static const _inventoryIndex = 1;
+  static const _boardHiddenKey = 'web_board_hidden';
 
   int _selectedIndex = 0;
   InventoryQuery _inventoryQuery = const InventoryQuery();
+  String? _inventoryItemId;
+
+  /// Secciones que se ven, en orden.
+  List<String> _sections = const [];
+
+  /// Hasta saber dónde estaba no se abre nada: Resumen leería datos de más.
+  bool _ready = false;
+  String? _lastSection;
+  bool _boardHidden = false;
 
   /// La ficha abierta en Ajustes, para no perder cambios al irse.
   final _settingsForm = WebFormController();
   String? _watchedRestaurantId;
 
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadSection());
+  }
+
+  String get _sectionKey =>
+      'web_section_${context.read<AppConfigProvider>().currentUser?.uid}';
+
+  /// Recargar la página vuelve a la sección donde se estaba.
+  Future<void> _loadSection() async {
+    final key = _sectionKey;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _lastSection = prefs.getString(key);
+      _boardHidden = prefs.getBool(_boardHiddenKey) ?? false;
+    } catch (e) {
+      debugPrint('Non-critical: last section not loaded: $e');
+    }
+    if (mounted) setState(() => _ready = true);
+  }
+
+  Future<void> _keepSection(int index) async {
+    if (index >= _sections.length) return;
+    final (key, section) = (_sectionKey, _sections[index]);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(key, section);
+    } catch (e) {
+      debugPrint('Non-critical: last section not saved: $e');
+    }
+  }
+
+  Future<void> _hideBoard(bool hidden) async {
+    setState(() => _boardHidden = hidden);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_boardHiddenKey, hidden);
+    } catch (e) {
+      debugPrint('Non-critical: board choice not saved: $e');
+    }
+  }
+
+  void _openBoardLine(BoardLine line) {
+    if (line.url case final url?) return openLink(url);
+    if (line.item case final item?) {
+      _go(_inventoryIndex, InventoryQuery(search: item.productName), item.id);
+    } else if (line.query case final query?) {
+      _go(_inventoryIndex, query);
+    } else if (_sections.indexOf(line.section ?? '') case final index
+        when index >= 0) {
+      _go(index);
+    }
+  }
+
   void _ensureLiveSync(String restaurantId) {
     if (restaurantId.isEmpty || _watchedRestaurantId == restaurantId) return;
     _watchedRestaurantId = restaurantId;
+    // Los filtros guardan ids del local anterior.
+    _inventoryQuery = const InventoryQuery();
+    _inventoryItemId = null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final inv =
           Provider.of<InventoryManagementProvider>(context, listen: false);
       final cat = Provider.of<ProductCatalogProvider>(context, listen: false);
-      inv.startWatchingInventory(restaurantId);
+      inv.startWatchingInventory(restaurantId,
+          withCosts: context.read<AppConfigProvider>().canSeeCosts);
       inv.loadLocationsForRestaurant(restaurantId);
       inv.loadSuppliers(restaurantId);
       cat.loadCategories(restaurantId);
     });
   }
 
-  /// Abre una sección; [query] es el filtro con el que se abre Inventario.
+  /// Abre una sección; [query] es el filtro con el que se abre Inventario e
+  /// [itemId], la ficha abierta.
   Future<void> _go(
     int index, [
     InventoryQuery query = const InventoryQuery(),
+    String? itemId,
   ]) async {
     if (index != _selectedIndex &&
         (!await _settingsForm.canLeave(context) || !mounted)) {
@@ -66,23 +147,50 @@ class _WebDashboardScreenState extends State<WebDashboardScreen> {
     }
     setState(() {
       _inventoryQuery = query;
+      _inventoryItemId = itemId;
       _selectedIndex = index;
     });
+    unawaited(_keepSection(index));
+  }
+
+  /// Cambiar de local descarta la ficha abierta y el conteo sin guardar.
+  Future<bool> _canLeaveVenue() => _settingsForm.canLeave(
+        context,
+        otherChanges: context
+            .read<InventoryManagementProvider>()
+            .stockCountDraft
+            .isNotEmpty,
+      );
+
+  /// Desde el resumen de la empresa: entra a [venue] por su propio resumen.
+  Future<void> _openVenue(Restaurant venue) async {
+    final config = context.read<AppConfigProvider>();
+    if (venue.id != config.selectedRestaurant?.id) {
+      if (!await _canLeaveVenue() || !mounted) return;
+      await config.setSelectedRestaurant(venue);
+    }
+    if (mounted) await _go(0);
   }
 
   void _openQuickSearch(BuildContext context) {
     showDialog<void>(
       context: context,
-      builder: (dialogCtx) => _QuickSearchDialog(onNavigate: _go),
+      builder: (dialogCtx) => _QuickSearchDialog(
+        onOpen: (item) => _go(
+            _inventoryIndex, InventoryQuery(search: item.productName), item.id),
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    if (!_ready) return const Scaffold();
     return Consumer<AppConfigProvider>(
       builder: (context, appConfig, _) {
         final restaurantId = appConfig.selectedRestaurant?.id ?? '';
         final hasRestaurant = restaurantId.isNotEmpty;
+        final companyId = appConfig.selectedRestaurant?.companyId;
+        final adminOf = appConfig.isCompanyAdmin(companyId) ? companyId : null;
         if (hasRestaurant) {
           _ensureLiveSync(restaurantId);
         }
@@ -100,49 +208,66 @@ class _WebDashboardScreenState extends State<WebDashboardScreen> {
         final inMaintenance = inv.inventoryItems
             .where((i) => i.equipmentStatus == EquipmentStatus.maintenance)
             .length;
-        final opsAlerts = items86 + inMaintenance;
+        final incoming = inv.incomingTransfers.length;
+        // Los responde un gerente: al resto no le sirve el aviso.
+        final requests = appConfig.canManageRestaurant(restaurantId)
+            ? inv.incomingRequests.length
+            : 0;
+        final opsAlerts = items86 + inMaintenance + incoming + requests;
 
         final destinations = hasRestaurant
             ? <_WebDestination>[
                 const _WebDestination(
                   label: 'nav_summary',
-                  icon: Icons.space_dashboard_outlined,
-                  selectedIcon: Icons.space_dashboard_rounded,
+                  icon: Icons.dashboard_outlined,
+                  selectedIcon: Icons.dashboard_rounded,
                 ),
                 _WebDestination(
                   label: 'nav_inventory',
-                  icon: Icons.inventory_2_outlined,
-                  selectedIcon: Icons.inventory_2_rounded,
+                  icon: Icons.view_list_outlined,
+                  selectedIcon: Icons.view_list_rounded,
                   badge: lowStock > 0 ? '$lowStock' : null,
                   badgeIsDanger: false,
                 ),
                 const _WebDestination(
                   label: 'nav_purchases',
-                  icon: Icons.shopping_bag_outlined,
-                  selectedIcon: Icons.shopping_bag_rounded,
+                  icon: Icons.shopping_cart_outlined,
+                  selectedIcon: Icons.shopping_cart_rounded,
                 ),
                 const _WebDestination(
                   label: 'nav_menus',
-                  icon: Icons.restaurant_menu_outlined,
-                  selectedIcon: Icons.restaurant_menu_rounded,
+                  icon: Icons.menu_book_outlined,
+                  selectedIcon: Icons.menu_book_rounded,
                 ),
                 _WebDestination(
                   label: 'operations',
-                  icon: Icons.fact_check_outlined,
-                  selectedIcon: Icons.fact_check_rounded,
+                  icon: Icons.assignment_outlined,
+                  selectedIcon: Icons.assignment_rounded,
                   badge: opsAlerts > 0 ? '$opsAlerts' : null,
                   badgeIsDanger: true,
                 ),
                 const _WebDestination(
                   label: 'reports',
-                  icon: Icons.insights_outlined,
-                  selectedIcon: Icons.insights_rounded,
+                  icon: Icons.table_view_outlined,
+                  selectedIcon: Icons.table_view_rounded,
+                ),
+                const _WebDestination(
+                  label: 'monthly_closure_title',
+                  icon: Icons.upcoming_outlined,
+                  selectedIcon: Icons.upcoming_rounded,
                 ),
                 const _WebDestination(
                   label: 'settings',
-                  icon: Icons.tune_outlined,
-                  selectedIcon: Icons.tune_rounded,
+                  icon: Icons.settings_outlined,
+                  selectedIcon: Icons.settings_rounded,
                 ),
+                // Al final: las demás se abren por su posición.
+                if (adminOf != null)
+                  const _WebDestination(
+                    label: 'company_label',
+                    icon: Icons.corporate_fare_outlined,
+                    selectedIcon: Icons.corporate_fare_rounded,
+                  ),
               ]
             : const <_WebDestination>[
                 _WebDestination(
@@ -157,7 +282,14 @@ class _WebDashboardScreenState extends State<WebDashboardScreen> {
                 ),
               ];
 
-        if (_selectedIndex >= destinations.length) _selectedIndex = 0;
+        _sections = [for (final d in destinations) d.label];
+        if (_lastSection case final section?) {
+          _lastSection = null;
+          _selectedIndex = _sections.indexOf(section);
+        }
+        if (_selectedIndex < 0 || _selectedIndex >= destinations.length) {
+          _selectedIndex = 0;
+        }
         final safeIndex = _selectedIndex;
 
         final pages = hasRestaurant
@@ -170,6 +302,7 @@ class _WebDashboardScreenState extends State<WebDashboardScreen> {
                   key: ValueKey('inventory_$restaurantId'),
                   restaurantId: restaurantId,
                   initialQuery: _inventoryQuery,
+                  initialItemId: _inventoryItemId,
                 ),
                 WebPurchasesScreen(
                   key: ValueKey('purchases_$restaurantId'),
@@ -184,10 +317,20 @@ class _WebDashboardScreenState extends State<WebDashboardScreen> {
                   key: ValueKey('reports_$restaurantId'),
                   restaurantId: restaurantId,
                 ),
+                WebMonthlyClosureScreen(
+                  key: ValueKey('closure_$restaurantId'),
+                  restaurantId: restaurantId,
+                ),
                 WebSettingsScreen(
                   key: ValueKey('settings_$restaurantId'),
                   form: _settingsForm,
                 ),
+                if (adminOf != null)
+                  WebCompanyScreen(
+                    key: ValueKey('company_$adminOf'),
+                    companyId: adminOf,
+                    onOpenVenue: _openVenue,
+                  ),
               ]
             : <Widget>[
                 const InventoryListScreen(),
@@ -238,6 +381,18 @@ class _WebDashboardScreenState extends State<WebDashboardScreen> {
                   child: content,
                 );
 
+                final board = hasRestaurant && !_boardHidden
+                    ? WebBoard(
+                        key: ValueKey('board_$restaurantId'),
+                        restaurantId: restaurantId,
+                        onOpen: _openBoardLine,
+                        onHide: () => _hideBoard(true),
+                      )
+                    : null;
+                final onShowBoard = hasRestaurant && _boardHidden
+                    ? () => _hideBoard(false)
+                    : null;
+
                 if (compact) {
                   return Scaffold(
                     body: Column(
@@ -248,10 +403,15 @@ class _WebDashboardScreenState extends State<WebDashboardScreen> {
                           items86: items86,
                           lowStock: lowStock,
                           inMaintenance: inMaintenance,
+                          incoming: incoming,
+                          requests: requests,
                           onLogout: () => confirmLogout(context),
                           onOpenSearch: () => _openQuickSearch(context),
                           onNavigate: _go,
+                          canLeaveVenue: _canLeaveVenue,
+                          onShowBoard: onShowBoard,
                         ),
+                        if (board != null) board,
                         Expanded(child: wrappedContent),
                       ],
                     ),
@@ -305,10 +465,15 @@ class _WebDashboardScreenState extends State<WebDashboardScreen> {
                               items86: items86,
                               lowStock: lowStock,
                               inMaintenance: inMaintenance,
+                              incoming: incoming,
+                              requests: requests,
                               onLogout: () => confirmLogout(context),
                               onOpenSearch: () => _openQuickSearch(context),
                               onNavigate: _go,
+                              canLeaveVenue: _canLeaveVenue,
+                              onShowBoard: onShowBoard,
                             ),
+                            if (board != null) board,
                             Expanded(child: wrappedContent),
                           ],
                         ),
@@ -443,7 +608,7 @@ class _WebSidebar extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(WebColors.radiusSm - 1),
         child: Image.asset(
-          'assets/icons/app_icon.png',
+          'assets/icons/app_icon_2.png',
           width: 34,
           height: 34,
           fit: BoxFit.cover,
@@ -462,16 +627,14 @@ class _WebSidebar extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                'Mi Despensa',
+              KartaCoreMark(
+                onDark: true,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: webSans(
                   context,
                   fontSize: 16,
-                  fontWeight: FontWeight.w700,
                   letterSpacing: -0.3,
-                  color: Colors.white,
                   height: 1.15,
                 ),
               ),
@@ -540,111 +703,116 @@ class _SidebarItemState extends State<_SidebarItem> {
             ? Colors.white
             : WebPalette.sidebarInk(context).withValues(alpha: 0.72);
 
-    final item = MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
-          height: WebColors.navItemHeight,
-          decoration: BoxDecoration(
-            color: bg,
-            border: Border(
-              bottom: BorderSide(
-                color: Colors.white.withValues(alpha: 0.045),
+    final item = WebFocusable(
+      onPressed: widget.onTap,
+      radius: 0,
+      color: WebPalette.sidebarAccent(context),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            height: WebColors.navItemHeight,
+            decoration: BoxDecoration(
+              color: bg,
+              border: Border(
+                bottom: BorderSide(
+                  color: Colors.white.withValues(alpha: 0.045),
+                ),
               ),
             ),
-          ),
-          child: Stack(
-            alignment: Alignment.centerLeft,
-            children: [
-              if (active)
-                Positioned(
-                  left: 0,
-                  top: 0,
-                  bottom: 0,
-                  width: 3,
-                  child: ColoredBox(color: accent),
-                ),
-              Positioned.fill(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: widget.extended ? 12 : 0,
+            child: Stack(
+              alignment: Alignment.centerLeft,
+              children: [
+                if (active)
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: 3,
+                    child: ColoredBox(color: accent),
                   ),
-                  child: widget.extended
-                      ? Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Icon(
-                              active ? widget.selectedIcon : widget.icon,
-                              size: 16,
-                              color: active ? accent : fg,
-                            ),
-                            const SizedBox(width: 9),
-                            Expanded(
-                              child: Text(
-                                widget.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: webSans(
-                                  context,
-                                  fontSize: 12.5,
-                                  fontWeight: active
-                                      ? FontWeight.w600
-                                      : FontWeight.w500,
-                                  color: fg,
-                                  height: 1.1,
-                                ),
+                Positioned.fill(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: widget.extended ? 12 : 0,
+                    ),
+                    child: widget.extended
+                        ? Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Icon(
+                                active ? widget.selectedIcon : widget.icon,
+                                size: 16,
+                                color: active ? accent : fg,
                               ),
-                            ),
-                            if (widget.badge != null) ...[
-                              const SizedBox(width: 6),
-                              Container(
-                                constraints: const BoxConstraints(
-                                    minWidth: 18, minHeight: 18),
-                                height: 18,
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 5),
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: widget.badgeIsDanger
-                                      ? WebColors.darkDanger
-                                          .withValues(alpha: 0.22)
-                                      : accent.withValues(alpha: 0.2),
-                                  borderRadius:
-                                      BorderRadius.circular(WebColors.radiusXs),
-                                ),
+                              const SizedBox(width: 9),
+                              Expanded(
                                 child: Text(
-                                  widget.badge!,
-                                  style: webTabular(
-                                    webSans(
-                                      context,
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w700,
-                                      color: widget.badgeIsDanger
-                                          ? const Color(0xFFFFB4AB)
-                                          : accent,
-                                      height: 1.0,
-                                    ),
+                                  widget.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: webSans(
+                                    context,
+                                    fontSize: 12.5,
+                                    fontWeight: active
+                                        ? FontWeight.w600
+                                        : FontWeight.w500,
+                                    color: fg,
+                                    height: 1.1,
                                   ),
                                 ),
                               ),
+                              if (widget.badge != null) ...[
+                                const SizedBox(width: 6),
+                                Container(
+                                  constraints: const BoxConstraints(
+                                      minWidth: 18, minHeight: 18),
+                                  height: 18,
+                                  padding:
+                                      const EdgeInsets.symmetric(horizontal: 5),
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: widget.badgeIsDanger
+                                        ? WebColors.darkDanger
+                                            .withValues(alpha: 0.22)
+                                        : accent.withValues(alpha: 0.2),
+                                    borderRadius: BorderRadius.circular(
+                                        WebColors.radiusXs),
+                                  ),
+                                  child: Text(
+                                    widget.badge!,
+                                    style: webTabular(
+                                      webSans(
+                                        context,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w700,
+                                        color: widget.badgeIsDanger
+                                            ? const Color(0xFFFFB4AB)
+                                            : accent,
+                                        height: 1.0,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ],
-                          ],
-                        )
-                      : Center(
-                          child: Icon(
-                            active ? widget.selectedIcon : widget.icon,
-                            size: 18,
-                            color: active ? accent : fg,
+                          )
+                        : Center(
+                            child: Icon(
+                              active ? widget.selectedIcon : widget.icon,
+                              size: 18,
+                              color: active ? accent : fg,
+                            ),
                           ),
-                        ),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -793,9 +961,15 @@ class _WebTopbar extends StatelessWidget {
   final int items86;
   final int lowStock;
   final int inMaintenance;
+  final int incoming;
+  final int requests;
   final VoidCallback onLogout;
   final VoidCallback onOpenSearch;
   final ValueChanged<int> onNavigate;
+  final Future<bool> Function() canLeaveVenue;
+
+  /// null si el pizarrón ya está a la vista.
+  final VoidCallback? onShowBoard;
 
   const _WebTopbar({
     required this.appConfig,
@@ -803,9 +977,13 @@ class _WebTopbar extends StatelessWidget {
     required this.items86,
     required this.lowStock,
     required this.inMaintenance,
+    required this.incoming,
+    required this.requests,
     required this.onLogout,
     required this.onOpenSearch,
     required this.onNavigate,
+    required this.canLeaveVenue,
+    this.onShowBoard,
   });
 
   @override
@@ -813,9 +991,8 @@ class _WebTopbar extends StatelessWidget {
     final localeProvider = Provider.of<LocaleProvider>(context);
     final themeProvider = Provider.of<ThemeProvider>(context);
     final isDark = WebPalette.isDark(context);
-    final restaurantName = appConfig.selectedRestaurant?.name ??
-        context.tr('no_selected_restaurant');
-    final totalAlerts = items86 + lowStock + inMaintenance;
+    final totalAlerts =
+        items86 + lowStock + inMaintenance + incoming + requests;
 
     return Container(
       height: WebColors.topbarHeight,
@@ -828,61 +1005,10 @@ class _WebTopbar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Container(
-            width: 32,
-            height: 32,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: WebPalette.primarySoft(context),
-              borderRadius: BorderRadius.circular(WebColors.radiusSm),
-            ),
-            child: Icon(
-              Icons.storefront_rounded,
-              size: 16,
-              color: WebPalette.primary(context),
-            ),
-          ),
-          const SizedBox(width: 9),
           Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  restaurantName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: webSans(
-                    context,
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: WebPalette.title(context),
-                    height: 1.15,
-                  ),
-                ),
-                if (!compact)
-                  Row(
-                    children: [
-                      WebPulseDot(
-                        color: WebPalette.success(context),
-                        size: 5,
-                      ),
-                      const SizedBox(width: 2),
-                      Flexible(
-                        child: Text(
-                          context.tr('web_connected'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: webSans(
-                            context,
-                            fontSize: 10.5,
-                            color: WebPalette.muted(context),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-              ],
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: WebVenueMenu(compact: compact, canLeave: canLeaveVenue),
             ),
           ),
           if (!compact) ...[
@@ -898,6 +1024,12 @@ class _WebTopbar extends StatelessWidget {
               onPressed: onOpenSearch,
             ),
           const SizedBox(width: 8),
+          if (onShowBoard != null)
+            WebIconButton(
+              icon: Icons.campaign_outlined,
+              tooltip: context.tr('board_show'),
+              onPressed: onShowBoard,
+            ),
           _WebLangChip(localeProvider: localeProvider),
           const SizedBox(width: 4),
           WebIconButton(
@@ -911,6 +1043,8 @@ class _WebTopbar extends StatelessWidget {
             items86: items86,
             lowStock: lowStock,
             inMaintenance: inMaintenance,
+            incoming: incoming,
+            requests: requests,
             onNavigate: onNavigate,
           ),
           const SizedBox(width: 6),
@@ -935,63 +1069,69 @@ class _WebSearchTriggerState extends State<_WebSearchTrigger> {
 
   @override
   Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
-          height: WebColors.controlHeight,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            color: WebPalette.surface(context),
-            borderRadius: BorderRadius.circular(WebColors.radiusSm),
-            border: Border.all(
-              color: _hover
-                  ? WebPalette.borderStrong(context)
-                  : WebPalette.border(context),
+    final platform = Theme.of(context).platform;
+    final isApple =
+        platform == TargetPlatform.macOS || platform == TargetPlatform.iOS;
+    return WebFocusable(
+      onPressed: widget.onTap,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            height: WebColors.controlHeight,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color: WebPalette.surface(context),
+              borderRadius: BorderRadius.circular(WebColors.radiusSm),
+              border: Border.all(
+                color: _hover
+                    ? WebPalette.borderStrong(context)
+                    : WebPalette.border(context),
+              ),
             ),
-          ),
-          child: Row(
-            children: [
-              Icon(Icons.search_rounded,
-                  size: 16, color: WebPalette.muted(context)),
-              const SizedBox(width: 7),
-              Expanded(
-                child: Text(
-                  context.tr('search_hint'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: webSans(
-                    context,
-                    fontSize: 12,
-                    color: WebPalette.muted(context),
+            child: Row(
+              children: [
+                Icon(Icons.search_rounded,
+                    size: 16, color: WebPalette.muted(context)),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    context.tr('search_hint'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: webSans(
+                      context,
+                      fontSize: 12,
+                      color: WebPalette.muted(context),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 6),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                decoration: BoxDecoration(
-                  color: WebPalette.surface2(context),
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: WebPalette.border(context)),
-                ),
-                child: Text(
-                  '⌘K',
-                  style: webSans(
-                    context,
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w600,
-                    color: WebPalette.muted(context),
+                const SizedBox(width: 6),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                  decoration: BoxDecoration(
+                    color: WebPalette.surface2(context),
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: WebPalette.border(context)),
+                  ),
+                  child: Text(
+                    isApple ? '⌘K' : 'Ctrl+K',
+                    style: webSans(
+                      context,
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w600,
+                      color: WebPalette.muted(context),
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -1004,6 +1144,8 @@ class _WebNotificationMenu extends StatelessWidget {
   final int items86;
   final int lowStock;
   final int inMaintenance;
+  final int incoming;
+  final int requests;
   final ValueChanged<int> onNavigate;
 
   const _WebNotificationMenu({
@@ -1011,6 +1153,8 @@ class _WebNotificationMenu extends StatelessWidget {
     required this.items86,
     required this.lowStock,
     required this.inMaintenance,
+    required this.incoming,
+    required this.requests,
     required this.onNavigate,
   });
 
@@ -1027,7 +1171,7 @@ class _WebNotificationMenu extends StatelessWidget {
           child: Row(
             children: [
               Text(
-                ctx.tr('notifications'),
+                ctx.trRead('notifications'),
                 style: webSans(
                   ctx,
                   fontSize: 12.5,
@@ -1051,7 +1195,7 @@ class _WebNotificationMenu extends StatelessWidget {
           PopupMenuItem<int>(
             enabled: false,
             child: Text(
-              ctx.tr('service_ok_title'),
+              ctx.trRead('service_ok_title'),
               style: webSans(ctx, fontSize: 12, color: WebPalette.muted(ctx)),
             ),
           )
@@ -1084,6 +1228,40 @@ class _WebNotificationMenu extends StatelessWidget {
                   Expanded(
                     child: Text(
                       '$lowStock · ${ctx.tr('filter_low')}',
+                      style: webSans(ctx, fontSize: 12.5),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (incoming > 0)
+            PopupMenuItem<int>(
+              value: 4,
+              child: Row(
+                children: [
+                  Icon(Icons.local_shipping_outlined,
+                      size: 16, color: WebPalette.warning(ctx)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      ctx.trRead('alert_incoming_count', {'count': incoming}),
+                      style: webSans(ctx, fontSize: 12.5),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (requests > 0)
+            PopupMenuItem<int>(
+              value: 4,
+              child: Row(
+                children: [
+                  Icon(Icons.move_to_inbox_outlined,
+                      size: 16, color: WebPalette.warning(ctx)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      ctx.trRead('alert_requests_count', {'count': requests}),
                       style: webSans(ctx, fontSize: 12.5),
                     ),
                   ),
@@ -1205,9 +1383,9 @@ class _WebLangChip extends StatelessWidget {
 }
 
 class _QuickSearchDialog extends StatefulWidget {
-  final ValueChanged<int> onNavigate;
+  final ValueChanged<InventoryItem> onOpen;
 
-  const _QuickSearchDialog({required this.onNavigate});
+  const _QuickSearchDialog({required this.onOpen});
 
   @override
   State<_QuickSearchDialog> createState() => _QuickSearchDialogState();
@@ -1227,13 +1405,10 @@ class _QuickSearchDialogState extends State<_QuickSearchDialog> {
   Widget build(BuildContext context) {
     final inv = Provider.of<InventoryManagementProvider>(context);
     final items = inv.inventoryItems;
-    final q = _query.trim().toLowerCase();
-    final results = q.isEmpty
+    final results = _query.trim().isEmpty
         ? items.take(8).toList()
-        : items
-            .where((i) =>
-                i.productName.toLowerCase().contains(q) ||
-                (i.productBarcode?.toLowerCase().contains(q) ?? false))
+        : InventoryQuery(search: _query)
+            .apply(items, const InventoryNames(), DateTime.now())
             .take(12)
             .toList();
 
@@ -1312,7 +1487,7 @@ class _QuickSearchDialogState extends State<_QuickSearchDialog> {
                           ),
                           onTap: () {
                             Navigator.pop(ctx);
-                            widget.onNavigate(1);
+                            widget.onOpen(item);
                           },
                         );
                       },
@@ -1334,12 +1509,25 @@ class _WebAvatar extends StatelessWidget {
     required this.onLogout,
   });
 
+  /// El rol en el local abierto y dónde vale: un ADMIN lo es de la empresa.
+  String? _roleHere(String lang) {
+    final venue = appConfig.selectedRestaurant;
+    if (venue == null) return null;
+    final role = appConfig.roleForRestaurant(venue.id);
+    if (role == null) return null;
+    final company = role == UserRole.admin
+        ? appConfig.companyById(venue.companyId)?.name
+        : null;
+    return '${AppStrings.roleLabel(lang, role)} · ${company ?? venue.name}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = appConfig.currentUser;
     final email = user?.email?.trim() ?? '';
     final name = user?.name?.trim().isNotEmpty == true ? user!.name! : email;
     final initial = email.isNotEmpty ? email[0].toUpperCase() : 'U';
+    final role = _roleHere(context.langCode);
 
     return PopupMenuButton<String>(
       tooltip: name,
@@ -1369,6 +1557,19 @@ class _WebAvatar extends StatelessWidget {
                   style:
                       webSans(ctx, fontSize: 11, color: WebPalette.muted(ctx)),
                 ),
+              if (role != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    role,
+                    style: webSans(
+                      ctx,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: WebPalette.primaryInk(ctx),
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
@@ -1381,7 +1582,7 @@ class _WebAvatar extends StatelessWidget {
                   size: 16, color: WebPalette.danger(ctx)),
               const SizedBox(width: 8),
               Text(
-                ctx.tr('exit'),
+                ctx.trRead('exit'),
                 style: webSans(
                   ctx,
                   fontSize: 13,

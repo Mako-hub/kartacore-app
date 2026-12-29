@@ -54,3 +54,6 @@ lib/firebase_options.dart
 # Google Cloud / OAuth local secrets (never commit)
 client_secret*.json
 *service-account*.json
+
+# Llave de Google para las invitaciones: nunca a GitHub
+llave.json

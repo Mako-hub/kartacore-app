@@ -108,8 +108,9 @@ class WebSheetHeader extends StatelessWidget {
 class WebSheetTile {
   final String label;
   final String value;
+  final IconData icon;
 
-  /// null = color del título.
+  /// null = sin aviso: número del color del texto.
   final Color? color;
   final bool active;
   final VoidCallback? onTap;
@@ -117,6 +118,7 @@ class WebSheetTile {
   const WebSheetTile({
     required this.label,
     required this.value,
+    required this.icon,
     this.color,
     this.active = false,
     this.onTap,
@@ -135,7 +137,7 @@ class WebSheetTiles extends StatelessWidget {
         child: Row(
           children: [
             for (final (index, tile) in tiles.indexed) ...[
-              if (index > 0) const SizedBox(width: 6),
+              if (index > 0) const SizedBox(width: WebColors.gap),
               Expanded(child: _buildTile(context, tile)),
             ],
           ],
@@ -151,7 +153,7 @@ class WebSheetTiles extends StatelessWidget {
         color: WebPalette.surface(context),
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(5),
+          borderRadius: BorderRadius.circular(WebColors.radius),
           side: BorderSide(
             color: tile.active
                 ? WebPalette.primary(context)
@@ -161,42 +163,15 @@ class WebSheetTiles extends StatelessWidget {
         ),
         child: InkWell(
           onTap: tile.onTap,
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 4),
-                child: Text(
-                  tile.value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: webMono(
-                    context,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    color: tile.color ?? WebPalette.primaryInk(context),
-                    height: 1.2,
-                  ),
-                ),
-              ),
-              Ink(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                color: WebSheet.tint(context, tile.active ? 0.22 : 0.12),
-                child: Text(
-                  tile.label.toUpperCase(),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: webMono(
-                    context,
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w700,
-                    color: WebPalette.primaryInk(context),
-                    letterSpacing: 0.76,
-                  ),
-                ),
-              ),
-            ],
+          child: Padding(
+            padding: WebMetric.padding,
+            child: WebMetric(
+              label: tile.label,
+              value: tile.value,
+              icon: tile.icon,
+              tint: tile.color ?? WebPalette.primary(context),
+              valueColor: tile.color,
+            ),
           ),
         ),
       ),
@@ -342,6 +317,14 @@ class WebSheetHeaderLabel extends StatelessWidget {
     this.onTap,
   });
 
+  static TextStyle styleOf(BuildContext context, {Color? color}) => webMono(
+        context,
+        fontSize: 9.5,
+        fontWeight: FontWeight.w700,
+        color: color,
+        letterSpacing: 0.76,
+      );
+
   @override
   Widget build(BuildContext context) {
     if (label.isEmpty) return const SizedBox.shrink();
@@ -355,13 +338,7 @@ class WebSheetHeaderLabel extends StatelessWidget {
             label.toUpperCase(),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: webMono(
-              context,
-              fontSize: 9.5,
-              fontWeight: FontWeight.w700,
-              color: color,
-              letterSpacing: 0.76,
-            ),
+            style: styleOf(context, color: color),
           ),
         ),
         if (active)
@@ -483,18 +460,20 @@ class WebSheetStatus extends StatelessWidget {
 
   const WebSheetStatus(this.text, {super.key, required this.color});
 
+  static TextStyle styleOf(BuildContext context, {Color? color}) => webMono(
+        context,
+        fontSize: 10.5,
+        fontWeight: FontWeight.w700,
+        color: color,
+        letterSpacing: 0.4,
+      );
+
   @override
   Widget build(BuildContext context) => Text(
         text.toUpperCase(),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: webMono(
-          context,
-          fontSize: 10.5,
-          fontWeight: FontWeight.w700,
-          color: color,
-          letterSpacing: 0.4,
-        ),
+        style: styleOf(context, color: color),
       );
 }
 

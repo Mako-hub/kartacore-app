@@ -9,6 +9,8 @@ import 'package:mi_despensa_app/screens/web/web_sheet.dart';
 import 'package:mi_despensa_app/screens/web/web_table_page.dart';
 import 'package:mi_despensa_app/services/sharing_service.dart';
 import 'package:mi_despensa_app/utils/inventory_query.dart';
+import 'package:mi_despensa_app/providers/app_config_provider.dart';
+import 'package:provider/provider.dart';
 
 /// Lo que está por debajo del mínimo y cuánto falta para llegar.
 class WebReportLowStock extends StatefulWidget {
@@ -38,6 +40,7 @@ class _WebReportLowStockState extends State<WebReportLowStock> {
 
   @override
   Widget build(BuildContext context) {
+    final canSeeCosts = context.watch<AppConfigProvider>().canSeeCosts;
     final names = widget.names;
     final low = [
       for (final item in widget.items)
@@ -54,13 +57,19 @@ class _WebReportLowStockState extends State<WebReportLowStock> {
         WebSheetTile(
           label: context.tr('low_stock_replenish'),
           value: '${rows.length}',
+          icon: Icons.warning_amber_rounded,
         ),
-        WebSheetTile(
-          label: context.tr('web_rep_restock_cost'),
-          value: webMoney(context, cost),
-        ),
-        WebSheetTile(
-            label: context.tr('web_count_unpriced'), value: '$unpriced'),
+        if (canSeeCosts) ...[
+          WebSheetTile(
+            label: context.tr('web_rep_restock_cost'),
+            value: webMoney(context, cost),
+            icon: Icons.account_balance_wallet_outlined,
+          ),
+          WebSheetTile(
+              label: context.tr('web_count_unpriced'),
+              value: '$unpriced',
+              icon: Icons.money_off_rounded),
+        ],
       ],
       toolbar: [
         WebSearchField(onChanged: (text) => setState(() => _search = text)),
@@ -138,19 +147,20 @@ class _WebReportLowStockState extends State<WebReportLowStock> {
                   cell: (context, item) =>
                       WebCellText(names.supplier(item), tooltip: true),
                 ),
-                WebColumn(
-                  label: context.tr('web_buy_estimated'),
-                  width: 110,
-                  alignEnd: true,
-                  sortKey: _cost,
-                  cell: (context, item) => WebCellText(
-                    switch (_cost(item)) {
-                      final value? => webMoney(context, value),
-                      null => null,
-                    },
-                    mono: true,
+                if (canSeeCosts)
+                  WebColumn(
+                    label: context.tr('web_buy_estimated'),
+                    width: 110,
+                    alignEnd: true,
+                    sortKey: _cost,
+                    cell: (context, item) => WebCellText(
+                      switch (_cost(item)) {
+                        final value? => webMoney(context, value),
+                        null => null,
+                      },
+                      mono: true,
+                    ),
                   ),
-                ),
               ],
             ),
     );

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-/// Design system unificado de la consola web Mi Despensa (basado en TicketsFix).
+/// Design system unificado de la consola web KartaCore (basado en TicketsFix).
 ///
 /// Fuente única de verdad para colores, tipografía, espaciado y radios en TODAS
 /// las pantallas web (shell + rutas empujadas + diálogos). Android/iOS conservan
@@ -49,7 +49,7 @@ class WebColors {
   static const darkSurface = Color(0xFF11100B);
   static const darkSurface2 = Color(0xFF18160F);
   static const darkSurface3 = Color(0xFF211E14);
-  // Títulos principales: blanco puro, igual que "Mi Despensa" en el sidebar.
+  // Títulos principales: blanco puro, igual que "KartaCore" en el sidebar.
   static const darkTitle = Color(0xFFFFFFFF);
   static const darkInk = Color(0xFFF6E7C6);
   static const darkInk2 = Color(0xFFD9C9A4);
@@ -288,7 +288,8 @@ class WebThemeData {
         filled: true,
         fillColor: surface,
         isDense: true,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
         hintStyle: GoogleFonts.inter(fontSize: 12.5, color: muted),
         labelStyle: GoogleFonts.inter(
           fontSize: 12.5,
@@ -379,14 +380,12 @@ class WebThemeData {
             GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600),
           ),
           backgroundColor: WidgetStateProperty.resolveWith(
-            (states) => states.contains(WidgetState.selected)
-                ? primary
-                : surface2,
+            (states) =>
+                states.contains(WidgetState.selected) ? primary : surface2,
           ),
           foregroundColor: WidgetStateProperty.resolveWith(
-            (states) => states.contains(WidgetState.selected)
-                ? onPrimary
-                : ink2,
+            (states) =>
+                states.contains(WidgetState.selected) ? onPrimary : ink2,
           ),
           side: WidgetStatePropertyAll(BorderSide(color: border)),
           shape: WidgetStatePropertyAll(
@@ -504,7 +503,8 @@ class WebThemeData {
         labelColor: primary,
         unselectedLabelColor: muted,
         indicatorColor: primary,
-        labelStyle: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w600),
+        labelStyle:
+            GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w600),
         unselectedLabelStyle:
             GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w500),
       ),
